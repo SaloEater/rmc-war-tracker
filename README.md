@@ -14,7 +14,7 @@ The full project brief, including the data source and its quirks, is in [`docs/s
 | Campaign rules (planet progress, sieges) | Not started |
 | Login with SS14 account, opt-out UI | Not started (the `hidden` flag exists in the database and the API honours it) |
 | Sync of job and text lookups from the RMC-14 repo | Not started (lookups are hardcoded in `internal/process`) |
-| Website (React) | Not started |
+| Website (React): planets, rounds, round page, characters, three themes | Working |
 
 ## How it works
 
@@ -61,6 +61,7 @@ Other commands: `migrate` (apply schema only; every command does this on start) 
 | `-user-agent` | `USER_AGENT` | `rmc-war-tracker/0.1 (community stats project)` |
 | `-addr` | `LISTEN_ADDR` | `:8080` |
 | `-allow-origin` | `ALLOW_ORIGIN` | none |
+| `-static` | `STATIC_DIR` | none (API only) |
 
 A full backfill is one request of about 1.6 MB per round with a 0.5 s pause in between (`-delay`). The replay host belongs to the RMC-14 team: keep the pause, and put a way to contact you in the User-Agent.
 
@@ -82,6 +83,28 @@ All endpoints are `GET` and return JSON.
 
 The API never returns account names or account IDs. Characters of accounts marked `hidden` are masked on rosters and absent from search and character pages.
 
+## Running the website
+
+Requirements: Node.js 22+.
+
+For development, start the API (`./wartracker serve`) and then the dev server, which proxies `/api` to port 8080:
+
+```bash
+cd frontend && npm install && npm run dev
+```
+
+For production, build the site and let the backend serve it alongside the API:
+
+```bash
+cd frontend && npm run build
+```
+
+```bash
+cd backend && ./wartracker serve -static ../frontend/dist -ingest-every 10m
+```
+
+The planet bars currently show the plain win record. They will show campaign progress once the campaign rules exist.
+
 ## Tests
 
 ```bash
@@ -94,6 +117,8 @@ The API tests need a scratch database, which they wipe:
 TEST_DATABASE_URL="postgres://wartracker:wartracker@localhost:5432/wartracker_test?sslmode=disable" go test ./...
 ```
 
+The frontend has no automated tests yet; `npm run build` type-checks it.
+
 ## Layout
 
 ```
@@ -105,5 +130,8 @@ backend/internal/replay      metadata file formats
 backend/internal/process     winner, side, awards: pure functions of the raw file
 backend/internal/store       Postgres schema and queries
 backend/internal/ingest      crawl, download, store, process
-backend/internal/api         HTTP API
+backend/internal/api         HTTP API, optional static site
+frontend/src/pages           one file per page
+frontend/src/components      shared pieces: tug-of-war bar, rounds table
+frontend/src/styles.css      all styling; the three themes are CSS variables at the top
 ```

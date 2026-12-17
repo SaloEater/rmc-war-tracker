@@ -1,0 +1,129 @@
+// Types and calls for the backend's JSON API (see backend/internal/store/queries.go).
+
+export type Winner = "marine" | "xeno" | "draw" | "unknown";
+export type Side = "marine" | "xeno" | "survivor" | "other" | "unknown";
+
+export interface RoundSummary {
+  server: string;
+  roundId: number;
+  startedAt: string;
+  durationSeconds: number;
+  ship: string;
+  planet: string;
+  outcome: string;
+  winner: Winner;
+  marinePlayers: number;
+  xenoPlayers: number;
+}
+
+export interface RosterEntry {
+  characterId?: number;
+  name: string;
+  job: string;
+  jobHistory: string[];
+  side: Side;
+  minor: boolean;
+  hidden: boolean;
+}
+
+export interface Award {
+  kind: "medal" | "jelly";
+  receiver: string;
+  name: string;
+  citation: string;
+  giver: string;
+}
+
+export interface RoundDetail extends RoundSummary {
+  gamemode: string;
+  resultText: string;
+  spectators: number;
+  replayUrl: string;
+  roster: RosterEntry[];
+  awards: Award[];
+  memorial: string[];
+}
+
+export interface PlanetStats {
+  planet: string;
+  rounds: number;
+  marineWins: number;
+  xenoWins: number;
+  draws: number;
+  unclassified: number;
+  avgDurationSeconds: number;
+  lastPlayedAt: string | null;
+}
+
+export interface DailyStats {
+  day: string;
+  rounds: number;
+  marineWins: number;
+  xenoWins: number;
+  draws: number;
+}
+
+export interface CharacterHit {
+  id: number;
+  name: string;
+  rounds: number;
+}
+
+export interface CharacterRound extends RoundSummary {
+  job: string;
+  side: Side;
+  won: boolean | null;
+}
+
+export interface CharacterDetail {
+  id: number;
+  name: string;
+  rounds: CharacterRound[];
+  awards: Award[];
+  timesOnMemorial: number;
+}
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(path, { signal, headers: { Accept: "application/json" } });
+  if (!res.ok) {
+    let message = res.statusText;
+    try {
+      message = (await res.json()).error ?? message;
+    } catch {
+      // not JSON: keep the status text
+    }
+    throw new ApiError(res.status, message);
+  }
+  return res.json() as Promise<T>;
+}
+
+export interface RoundFilter {
+  planet?: string;
+  winner?: string;
+  outcome?: string;
+  server?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export const api = {
+  planets: (s?: AbortSignal) => get<{ planets: PlanetStats[] }>("/api/planets", s).then((r) => r.planets),
+  daily: (days: number, s?: AbortSignal) =>
+    get<{ days: DailyStats[] }>(`/api/stats/daily?days=${days}`, s).then((r) => r.days),
+  rounds: (f: RoundFilter, s?: AbortSignal) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== "") q.set(k, String(v));
+    return get<{ total: number; rounds: RoundSummary[] }>(`/api/rounds?${q}`, s);
+  },
+  round: (server: string, id: string, s?: AbortSignal) =>
+    get<RoundDetail>(`/api/rounds/${encodeURIComponent(server)}/${encodeURIComponent(id)}`, s),
+  searchCharacters: (q: string, s?: AbortSignal) =>
+    get<{ characters: CharacterHit[] }>(`/api/characters?q=${encodeURIComponent(q)}`, s).then((r) => r.characters),
+  character: (id: string, s?: AbortSignal) => get<CharacterDetail>(`/api/characters/${encodeURIComponent(id)}`, s),
+};

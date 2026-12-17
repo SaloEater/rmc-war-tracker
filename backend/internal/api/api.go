@@ -6,7 +6,10 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 
 	"wartracker/internal/store"
 )
@@ -18,6 +21,10 @@ type Server struct {
 	// AllowOrigin, when set, is sent as Access-Control-Allow-Origin so a
 	// frontend on another origin (e.g. the dev server) can call the API.
 	AllowOrigin string
+	// StaticDir, when set, is the built website (frontend/dist). Files in it
+	// are served as-is and every other non-API path gets index.html, so the
+	// site's client-side routes work on reload.
+	StaticDir string
 }
 
 // Handler returns the HTTP routes.
@@ -30,12 +37,38 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/stats/daily", s.daily)
 	mux.HandleFunc("GET /api/characters", s.characters)
 	mux.HandleFunc("GET /api/characters/{id}", s.character)
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		s.write(w, http.StatusNotFound, map[string]string{"error": "not found"})
+	})
+	if s.StaticDir != "" {
+		mux.HandleFunc("/", s.static)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.AllowOrigin != "" {
 			w.Header().Set("Access-Control-Allow-Origin", s.AllowOrigin)
 		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+func (s *Server) static(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	// filepath.Join cleans the path, and the leading "/" keeps ".." from
+	// climbing out of StaticDir.
+	name := filepath.Join(s.StaticDir, filepath.FromSlash(filepath.Clean("/"+r.URL.Path)))
+	if info, err := os.Stat(name); err == nil && !info.IsDir() {
+		if strings.HasPrefix(r.URL.Path, "/assets/") {
+			// Vite puts a content hash in these file names.
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		http.ServeFile(w, r, name)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeFile(w, r, filepath.Join(s.StaticDir, "index.html"))
 }
 
 func (s *Server) write(w http.ResponseWriter, status int, v any) {

@@ -64,6 +64,7 @@ func run(ctx context.Context, log *slog.Logger, cmd string, args []string) error
 	addr := fs.String("addr", env("LISTEN_ADDR", ":8080"), "serve: listen address (env LISTEN_ADDR)")
 	every := fs.Duration("ingest-every", 0, "serve: also ingest on this interval, e.g. 10m (0 = off)")
 	origin := fs.String("allow-origin", env("ALLOW_ORIGIN", ""), "serve: Access-Control-Allow-Origin value (env ALLOW_ORIGIN)")
+	static := fs.String("static", env("STATIC_DIR", ""), "serve: folder with the built website, e.g. ../frontend/dist (env STATIC_DIR)")
 	fs.Parse(args)
 
 	st, err := store.Open(ctx, *dsn)
@@ -151,7 +152,7 @@ func run(ctx context.Context, log *slog.Logger, cmd string, args []string) error
 		}
 		srv := &http.Server{
 			Addr:              *addr,
-			Handler:           (&api.Server{Store: st, Log: log, AllowOrigin: *origin}).Handler(),
+			Handler:           (&api.Server{Store: st, Log: log, AllowOrigin: *origin, StaticDir: *static}).Handler(),
 			ReadHeaderTimeout: 10 * time.Second,
 		}
 		go func() {

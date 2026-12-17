@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -248,6 +249,54 @@ func TestAPI(t *testing.T) {
 	resp.Body.Close()
 	if resp.Header.Get("Access-Control-Allow-Origin") != "*" {
 		t.Error("CORS header missing")
+	}
+}
+
+func TestStaticSite(t *testing.T) {
+	st, _, _ := setup(t)
+	dir := t.TempDir()
+	os.WriteFile(dir+"/index.html", []byte("<html>site</html>"), 0o644)
+	os.Mkdir(dir+"/assets", 0o755)
+	os.WriteFile(dir+"/assets/app.js", []byte("js"), 0o644)
+	os.WriteFile(filepath.Dir(dir)+"/secret.txt", []byte("secret"), 0o644)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := httptest.NewServer((&api.Server{Store: st, Log: log, StaticDir: dir}).Handler())
+	defer srv.Close()
+
+	body := func(path string, wantStatus int) string {
+		t.Helper()
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != wantStatus {
+			t.Errorf("GET %s: status %d, want %d", path, resp.StatusCode, wantStatus)
+		}
+		return string(b)
+	}
+	if got := body("/", 200); got != "<html>site</html>" {
+		t.Errorf("/ = %q", got)
+	}
+	if got := body("/rounds/alamo/1", 200); got != "<html>site</html>" {
+		t.Errorf("client-side route should get index.html, got %q", got)
+	}
+	if got := body("/assets/app.js", 200); got != "js" {
+		t.Errorf("asset = %q", got)
+	}
+	// Whatever the status, a path with ".." must never reach the file outside.
+	resp, err := http.Get(srv.URL + "/%2e%2e/secret.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaked, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if strings.Contains(string(leaked), "secret") {
+		t.Error("path traversal out of the static folder")
+	}
+	if got := body("/api/nope", 404); !strings.Contains(got, "not found") {
+		t.Errorf("unknown API path should be a JSON 404, got %q", got)
 	}
 }
 
