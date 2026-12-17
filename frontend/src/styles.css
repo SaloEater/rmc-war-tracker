@@ -688,7 +688,8 @@ input {
   padding: 0;
 }
 select,
-input[type="search"] {
+input[type="search"],
+.dev-login input {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -961,7 +962,8 @@ input[type="search"] {
   gap: 0.4rem;
   max-width: 36rem;
 }
-.hits a {
+.hits a,
+.hit-static {
   display: flex;
   justify-content: space-between;
   gap: 1rem;
@@ -973,6 +975,116 @@ input[type="search"] {
 }
 .hits a:hover {
   background: var(--surface-2);
+}
+
+/* Profile and login */
+.btn {
+  display: inline-block;
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.btn:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.profile-panel {
+  display: grid;
+  gap: 0.9rem;
+  justify-items: start;
+  max-width: 44rem;
+  margin-bottom: 2rem;
+}
+.switch-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1.5rem;
+  width: 100%;
+}
+.switch-row h2 {
+  font-size: 1.1rem;
+  margin-bottom: 0.3rem;
+}
+.switch {
+  flex: none;
+  width: 3.25rem;
+  height: 1.75rem;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.switch[aria-checked="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.switch:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.switch-knob {
+  display: block;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+  background: var(--text);
+  transition: transform 0.15s;
+}
+.switch[aria-checked="true"] .switch-knob {
+  background: var(--on-accent);
+  transform: translateX(1.5rem);
+}
+[data-theme="marine"] .switch,
+[data-theme="marine"] .switch-knob {
+  border-radius: var(--radius-sm);
+}
+.alert {
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--draw);
+  border-radius: var(--radius-sm);
+  color: var(--draw);
+  max-width: 44rem;
+  margin-bottom: 1rem;
+}
+.profile-panel .alert {
+  margin-bottom: 0;
+}
+.dev-login {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  width: 100%;
+  padding-top: 0.9rem;
+  border-top: 1px dashed var(--line);
+}
+.dev-login p {
+  width: 100%;
+}
+.profile-actions {
+  margin-top: 2rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .switch,
+  .switch-knob {
+    transition: none;
+  }
 }
 .roles {
   display: flex;

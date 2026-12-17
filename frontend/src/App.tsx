@@ -6,10 +6,22 @@ import { Rounds } from "./pages/Rounds";
 import { Round } from "./pages/Round";
 import { Characters } from "./pages/Characters";
 import { Character } from "./pages/Character";
+import { Profile } from "./pages/Profile";
 import { Notice } from "./components/Notice";
+import { MeProvider, useMe } from "./me";
 
 export function App() {
+  return (
+    <MeProvider>
+      <Shell />
+    </MeProvider>
+  );
+}
+
+function Shell() {
   const [theme, setTheme] = useTheme();
+  const { me } = useMe();
+  const canLogIn = me && (me.loggedIn || me.loginEnabled || me.devLogin);
   const location = useLocation();
   return (
     <MotionConfig reducedMotion="user">
@@ -27,6 +39,7 @@ export function App() {
             </NavLink>
             <NavLink to="/rounds">Rounds</NavLink>
             <NavLink to="/characters">Characters</NavLink>
+            {canLogIn && <NavLink to="/profile">{me.loggedIn ? "Profile" : "Log in"}</NavLink>}
           </nav>
           <div className="theme-switch" role="group" aria-label="Theme">
             {THEMES.map((t) => (
@@ -61,6 +74,7 @@ export function App() {
               <Route path="/rounds/:server/:roundId" element={<Round />} />
               <Route path="/characters" element={<Characters />} />
               <Route path="/characters/:id" element={<Character />} />
+              <Route path="/profile" element={<Profile />} />
               <Route path="*" element={<Notice title="Page not found" text="There is nothing at this address." />} />
             </Routes>
           </motion.main>

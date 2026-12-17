@@ -172,19 +172,82 @@ func (s *Store) GetRound(ctx context.Context, server string, roundID int) (*Roun
 	if d.Memorial == nil {
 		d.Memorial = []string{}
 	}
-	return &d, nil
-}
-
-func (s *Store) awards(ctx context.Context, cond string, args ...any) ([]AwardEntry, error) {
-	rows, err := s.pool.Query(ctx, `SELECT kind, receiver, name, citation, giver FROM awards `+cond, args...)
+	hidden, err := s.hiddenNames(ctx, []int64{rawID})
 	if err != nil {
 		return nil, err
 	}
-	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[AwardEntry])
-	if out == nil {
-		out = []AwardEntry{}
+	for i := range d.Memorial {
+		d.Memorial[i] = maskName(d.Memorial[i], hidden[rawID])
 	}
+	return &d, nil
+}
+
+// awards returns award rows with the names of hidden players masked.
+func (s *Store) awards(ctx context.Context, cond string, args ...any) ([]AwardEntry, error) {
+	rows, err := s.pool.Query(ctx, `SELECT raw_id, kind, receiver, name, citation, giver FROM awards `+cond, args...)
+	if err != nil {
+		return nil, err
+	}
+	out := []AwardEntry{}
+	var rawIDs []int64
+	var e AwardEntry
+	var rawID int64
+	if _, err := pgx.ForEachRow(rows, []any{&rawID, &e.Kind, &e.Receiver, &e.Name, &e.Citation, &e.Giver}, func() error {
+		out = append(out, e)
+		rawIDs = append(rawIDs, rawID)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	hidden, err := s.hiddenNames(ctx, rawIDs)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		names := hidden[rawIDs[i]]
+		out[i].Receiver = maskName(out[i].Receiver, names)
+		out[i].Giver = maskName(out[i].Giver, names)
+		// Citations are free text and often address the receiver by name.
+		for _, n := range names {
+			out[i].Citation = strings.ReplaceAll(out[i].Citation, n, HiddenName)
+		}
+	}
+	return out, nil
+}
+
+// hiddenNames returns, per round, the character names of players who opted
+// out. Awards and the memorial hold names as plain text, so they have to be
+// masked by name.
+func (s *Store) hiddenNames(ctx context.Context, rawIDs []int64) (map[int64][]string, error) {
+	out := map[int64][]string{}
+	if len(rawIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT DISTINCT p.raw_id, c.ic_name
+		FROM participations p JOIN characters c ON c.id = p.character_id JOIN accounts a ON a.guid = c.account_guid
+		WHERE a.hidden AND p.raw_id = ANY($1) AND c.ic_name <> ''`, rawIDs)
+	if err != nil {
+		return nil, err
+	}
+	var rawID int64
+	var name string
+	_, err = pgx.ForEachRow(rows, []any{&rawID, &name}, func() error {
+		out[rawID] = append(out[rawID], name)
+		return nil
+	})
 	return out, err
+}
+
+// maskName hides s if it names one of the hidden characters, with or without
+// a rank in front ("Captain David Diggle").
+func maskName(s string, hidden []string) string {
+	for _, n := range hidden {
+		if s == n || strings.HasSuffix(s, " "+n) {
+			return HiddenName
+		}
+	}
+	return s
 }
 
 // PlanetStats is the win record for one planet.

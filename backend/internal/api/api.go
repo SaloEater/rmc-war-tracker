@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"wartracker/internal/auth"
 	"wartracker/internal/store"
 )
 
@@ -25,6 +26,13 @@ type Server struct {
 	// are served as-is and every other non-API path gets index.html, so the
 	// site's client-side routes work on reload.
 	StaticDir string
+	// Auth, when set, enables login with an SS14 account.
+	Auth *auth.Provider
+	// PublicURL is the site's address as players see it. Login redirects
+	// return there, and cookies are HTTPS-only unless it starts with http://.
+	PublicURL string
+	// DevLogin enables password-less login as any player. Never in production.
+	DevLogin bool
 }
 
 // Handler returns the HTTP routes.
@@ -37,6 +45,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/stats/daily", s.daily)
 	mux.HandleFunc("GET /api/characters", s.characters)
 	mux.HandleFunc("GET /api/characters/{id}", s.character)
+	s.authRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		s.write(w, http.StatusNotFound, map[string]string{"error": "not found"})
 	})

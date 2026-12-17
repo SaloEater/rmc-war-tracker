@@ -107,6 +107,40 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+async function send(method: string, path: string, body?: unknown): Promise<void> {
+  const res = await fetch(path, {
+    method,
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok) {
+    let message = res.statusText;
+    try {
+      message = (await res.json()).error ?? message;
+    } catch {
+      // not JSON: keep the status text
+    }
+    throw new ApiError(res.status, message);
+  }
+}
+
+export interface OwnCharacter {
+  id: number;
+  name: string;
+  rounds: number;
+  lastPlayedAt: string | null;
+}
+
+/** The visitor's own state. The profile fields are present only when logged in. */
+export interface Me {
+  loginEnabled: boolean;
+  devLogin?: boolean;
+  loggedIn: boolean;
+  username?: string;
+  hidden?: boolean;
+  characters?: OwnCharacter[];
+}
+
 export interface RoundFilter {
   planet?: string;
   winner?: string;
@@ -130,4 +164,8 @@ export const api = {
   searchCharacters: (q: string, s?: AbortSignal) =>
     get<{ characters: CharacterHit[] }>(`/api/characters?q=${encodeURIComponent(q)}`, s).then((r) => r.characters),
   character: (id: string, s?: AbortSignal) => get<CharacterDetail>(`/api/characters/${encodeURIComponent(id)}`, s),
+  me: (s?: AbortSignal) => get<Me>("/api/me", s),
+  setHidden: (hidden: boolean) => send("PUT", "/api/me/hidden", { hidden }),
+  logout: () => send("POST", "/api/auth/logout"),
+  devLogin: (username: string) => send("POST", "/api/auth/dev-login", { username }),
 };

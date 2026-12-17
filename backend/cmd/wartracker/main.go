@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -22,6 +23,7 @@ import (
 	"time"
 
 	"wartracker/internal/api"
+	"wartracker/internal/auth"
 	"wartracker/internal/crawler"
 	"wartracker/internal/gamedata"
 	"wartracker/internal/ingest"
@@ -72,6 +74,11 @@ func run(ctx context.Context, log *slog.Logger, cmd string, args []string) error
 	gameRef := fs.String("game-ref", env("GAME_REF", "master"), "sync-gamedata: branch or tag to read (env GAME_REF)")
 	gameDir := fs.String("game-dir", env("GAME_DIR", ""), "sync-gamedata: folder for the partial checkout (default: in the user cache folder; env GAME_DIR)")
 	syncEvery := fs.Duration("sync-gamedata-every", 0, "serve: also sync game data on this interval, e.g. 24h (0 = off)")
+	publicURL := fs.String("public-url", env("PUBLIC_URL", ""), "serve: the site's address as players see it, e.g. https://war.example.org (env PUBLIC_URL)")
+	oidcIssuer := fs.String("oidc-issuer", env("OIDC_ISSUER", auth.DefaultIssuer), "serve: SS14 account service (env OIDC_ISSUER)")
+	oidcID := fs.String("oidc-client-id", env("OIDC_CLIENT_ID", ""), "serve: client ID issued by the account service; enables login (env OIDC_CLIENT_ID)")
+	oidcSecret := env("OIDC_CLIENT_SECRET", "") // environment only: flags show up in process lists
+	devLogin := fs.Bool("dev-login", false, "serve: allow login as any player WITHOUT a password, for local testing only")
 	fs.Parse(args)
 
 	st, err := store.Open(ctx, *dsn)
@@ -213,9 +220,23 @@ func run(ctx context.Context, log *slog.Logger, cmd string, args []string) error
 				}
 			}()
 		}
+		apiSrv := &api.Server{Store: st, Log: log, AllowOrigin: *origin, StaticDir: *static, PublicURL: *publicURL, DevLogin: *devLogin}
+		if *oidcID != "" {
+			if apiSrv.Auth, err = auth.New(auth.Config{Issuer: *oidcIssuer, ClientID: *oidcID, ClientSecret: oidcSecret, PublicURL: *publicURL}); err != nil {
+				return fmt.Errorf("login needs -oidc-client-id, OIDC_CLIENT_SECRET and -public-url: %w", err)
+			}
+			log.Info("login enabled", "issuer", *oidcIssuer, "redirect_uri", strings.TrimRight(*publicURL, "/")+auth.CallbackPath)
+		}
+		if *devLogin {
+			host, _, _ := net.SplitHostPort(*addr)
+			if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+				return errors.New("-dev-login lets anyone log in as any player; it only runs with -addr on localhost, e.g. -addr 127.0.0.1:8080")
+			}
+			log.Warn("DEV LOGIN IS ON: anyone who can reach this server can log in as any player")
+		}
 		srv := &http.Server{
 			Addr:              *addr,
-			Handler:           (&api.Server{Store: st, Log: log, AllowOrigin: *origin, StaticDir: *static}).Handler(),
+			Handler:           apiSrv.Handler(),
 			ReadHeaderTimeout: 10 * time.Second,
 		}
 		go func() {

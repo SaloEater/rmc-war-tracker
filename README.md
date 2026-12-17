@@ -12,7 +12,7 @@ The full project brief, including the data source and its quirks, is in [`docs/s
 | Derived data: winner, sides, roles, medals, memorial | Working |
 | Read-only JSON API | Working |
 | Campaign rules (planet progress, sieges) | Not started |
-| Login with SS14 account, opt-out UI | Not started (the `hidden` flag exists in the database and the API honours it) |
+| Login with SS14 account, hide switch | Built and tested against a simulated account service; not yet tried against the real one (needs a registered client, see below) |
 | Sync of job names, factions and result sentences from the RMC-14 repo | Working (`wartracker sync-gamedata`) |
 | Website (React): planets, rounds, round page, characters, three themes | Working |
 
@@ -24,7 +24,7 @@ The raw metadata is stored verbatim. Everything shown on the site is derived fro
 
 ## Running the backend
 
-Requirements: Go 1.25+ (older Go downloads the toolchain automatically) and PostgreSQL 16.
+Requirements: Go 1.26+ (older Go downloads the toolchain automatically) and PostgreSQL 16.
 
 ```bash
 docker compose up -d
@@ -77,12 +77,41 @@ Nothing is ever removed from those tables, so jobs the game has dropped and old 
 | `-game-repo` | `GAME_REPO` | `https://github.com/RMC-14/RMC-14` |
 | `-game-ref` | `GAME_REF` | `master` |
 | `-game-dir` | `GAME_DIR` | `rmc-war-tracker/gamedata` in the user cache folder |
+| `-public-url` | `PUBLIC_URL` | none |
+| `-oidc-client-id` | `OIDC_CLIENT_ID` | none (login off) |
+| (no flag) | `OIDC_CLIENT_SECRET` | none |
+| `-oidc-issuer` | `OIDC_ISSUER` | `https://account.spacestation14.com` |
+| `-dev-login` | (no variable) | off |
 
 A full backfill is one request of about 1.6 MB per round with a 0.5 s pause in between (`-delay`). The replay host belongs to the RMC-14 team: keep the pause, and put a way to contact you in the User-Agent.
 
+### Login and the hide switch
+
+Players can log in with their Space Station 14 account and hide their characters. The password is entered on the SS14 account site; this site only learns the account ID, which is the same ID the replays carry, so it can find the player's characters.
+
+To turn login on:
+
+1. Register the site at https://account.spacestation14.com/Identity/Account/Manage/Developer and note the client ID and secret.
+2. Register the redirect address there: your public URL followed by `/api/auth/callback`.
+3. Start the server with the three values:
+
+```bash
+OIDC_CLIENT_SECRET=... ./wartracker serve -public-url https://war.example.org -oidc-client-id ... -static ../frontend/dist
+```
+
+The website and the API must be on the same address for login to work (use `-static`, or a reverse proxy that puts both under one host). Sessions last 30 days and are stored as hashes in the `sessions` table.
+
+A hidden player shows as `[hidden]` in rosters, awards and the memorial, and has no character page or search result. Their rounds still count toward results and head counts. Hiding requires logging in: there is no way to hide someone else.
+
+To try the profile page before the site is registered, start the server with `-dev-login`. It lets you log in as any player by username **without a password**, so it refuses to start unless `-addr` is a localhost address:
+
+```bash
+./wartracker serve -addr 127.0.0.1:8080 -dev-login -static ../frontend/dist
+```
+
 ## API
 
-All endpoints are `GET` and return JSON.
+The public endpoints are `GET` and return JSON.
 
 | Endpoint | Returns |
 |---|---|
@@ -96,7 +125,17 @@ All endpoints are `GET` and return JSON.
 
 `winner` is `marine`, `xeno`, `draw` or `unknown`. `outcome` is one of the game's result names (`MajorMarineVictory`, `MinorXenoVictory`, …) or `Unclassified` for admin events.
 
-The API never returns account names or account IDs. Characters of accounts marked `hidden` are masked on rosters and absent from search and character pages.
+The public API never returns account names or account IDs. Characters of accounts marked `hidden` are masked on rosters, in awards and on the memorial, and absent from search and character pages.
+
+Login endpoints (same-origin, cookie-based):
+
+| Endpoint | Does |
+|---|---|
+| `GET /api/auth/login` | Sends the browser to the SS14 account site |
+| `GET /api/auth/callback` | Where the account site sends the browser back; starts the session |
+| `POST /api/auth/logout` | Ends the session |
+| `GET /api/me` | Whether login is available, and for a logged-in player: their username, hide setting and characters |
+| `PUT /api/me/hidden` | Body `{"hidden": true}` or `false` |
 
 ## Running the website
 
@@ -146,7 +185,8 @@ backend/internal/process     winner, side, awards: pure functions of the raw fil
 backend/internal/gamedata    job names, factions and result sentences read from the RMC-14 repo
 backend/internal/store       Postgres schema and queries
 backend/internal/ingest      crawl, download, store, process
-backend/internal/api         HTTP API, optional static site
+backend/internal/auth        login with an SS14 account (OpenID Connect)
+backend/internal/api         HTTP API, login endpoints, optional static site
 frontend/src/pages           one file per page
 frontend/src/components      shared pieces: tug-of-war bar, rounds table
 frontend/src/styles.css      all styling; the three themes are CSS variables at the top
