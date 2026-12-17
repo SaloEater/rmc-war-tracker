@@ -1,0 +1,257 @@
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"wartracker/internal/api"
+	"wartracker/internal/store"
+)
+
+// These tests need a scratch Postgres database. They wipe it, so they only
+// run when TEST_DATABASE_URL is set explicitly.
+func setup(t *testing.T) (*store.Store, *httptest.Server, string) {
+	t.Helper()
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`); err != nil {
+		t.Fatal(err)
+	}
+	conn.Close(ctx)
+
+	st, err := store.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(st.Close)
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatalf("second migrate should be a no-op: %v", err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := httptest.NewServer((&api.Server{Store: st, Log: log, AllowOrigin: "*"}).Handler())
+	t.Cleanup(srv.Close)
+	return st, srv, dsn
+}
+
+func seed(t *testing.T, st *store.Store) int64 {
+	t.Helper()
+	final, err := os.ReadFile("../replay/testdata/final.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start, err := os.ReadFile("../replay/testdata/start.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	id, err := st.SaveRaw(ctx, store.RawReplay{
+		URL: "https://example.test/replays/alamo/2026/12/16/2026_12_16-22_57-round_4242.zip", Server: "alamo-folder",
+		RoundID: 4242, FileStartedAt: time.Date(2026, 12, 16, 22, 57, 0, 0, time.UTC),
+		FinalYAML: string(final), StartYAML: string(start), ArchiveSize: 1000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Process(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func get(t *testing.T, url string, wantStatus int, into any) {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != wantStatus {
+		t.Fatalf("GET %s: status %d, want %d: %s", url, resp.StatusCode, wantStatus, body)
+	}
+	if into != nil {
+		if err := json.Unmarshal(body, into); err != nil {
+			t.Fatalf("GET %s: %v: %s", url, err, body)
+		}
+	}
+}
+
+func TestAPI(t *testing.T) {
+	st, srv, dsn := setup(t)
+	ctx := context.Background()
+	id := seed(t, st)
+	// Processing twice must not duplicate anything.
+	if err := st.Process(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+
+	var health store.Totals
+	get(t, srv.URL+"/api/health", 200, &health)
+	if health.RawReplays != 1 || health.Rounds != 1 || health.Accounts != 5 || health.Characters != 6 {
+		t.Errorf("totals = %+v", health)
+	}
+
+	var list struct {
+		Total  int
+		Rounds []store.RoundSummary
+	}
+	get(t, srv.URL+"/api/rounds", 200, &list)
+	if list.Total != 1 || len(list.Rounds) != 1 {
+		t.Fatalf("rounds = %+v", list)
+	}
+	r := list.Rounds[0]
+	if r.Server != "alamo" || r.RoundID != 4242 || r.Planet != "Shivas Snowball" || r.Winner != "xeno" ||
+		r.Outcome != "MajorXenoVictory" || r.DurationSeconds != 7876 || r.MarinePlayers != 2 || r.XenoPlayers != 2 {
+		t.Errorf("round = %+v", r)
+	}
+	if !r.StartedAt.Equal(time.Date(2026, 12, 16, 22, 57, 52, 0, time.UTC)) {
+		t.Errorf("started at %v: should come from replay.yml, to the second", r.StartedAt)
+	}
+	get(t, srv.URL+"/api/rounds?winner=marine", 200, &list)
+	if list.Total != 0 || len(list.Rounds) != 0 {
+		t.Errorf("winner filter: %+v", list)
+	}
+	get(t, srv.URL+"/api/rounds?planet=Shivas%20Snowball&winner=xeno&server=alamo&outcome=MajorXenoVictory", 200, &list)
+	if list.Total != 1 {
+		t.Errorf("combined filter total = %d", list.Total)
+	}
+	get(t, srv.URL+"/api/rounds?limit=abc", 400, nil)
+
+	var detail store.RoundDetail
+	get(t, srv.URL+"/api/rounds/alamo/4242", 200, &detail)
+	if len(detail.Roster) != 6 || detail.Spectators != 1 || len(detail.Awards) != 2 || len(detail.Memorial) != 2 {
+		t.Fatalf("detail = %+v", detail)
+	}
+	if !strings.HasPrefix(detail.ResultText, "With no prey left to hunt") {
+		t.Errorf("result text = %q", detail.ResultText)
+	}
+	var janeID, ravagerID int64
+	for _, e := range detail.Roster {
+		switch e.Name {
+		case "Jane Holloway":
+			janeID = e.CharacterID
+			if e.Side != "marine" || e.Job != "CMSquadLeader" {
+				t.Errorf("jane = %+v", e)
+			}
+		case "Ravager (ZYZ-315)":
+			ravagerID = e.CharacterID
+		}
+	}
+	if janeID == 0 || ravagerID == 0 {
+		t.Fatalf("roster missing characters: %+v", detail.Roster)
+	}
+	get(t, srv.URL+"/api/rounds/alamo/1", 404, nil)
+	get(t, srv.URL+"/api/rounds/alamo/xyz", 400, nil)
+
+	var planets struct{ Planets []store.PlanetStats }
+	get(t, srv.URL+"/api/planets", 200, &planets)
+	if len(planets.Planets) != 1 || planets.Planets[0].XenoWins != 1 || planets.Planets[0].MarineWins != 0 || planets.Planets[0].Rounds != 1 {
+		t.Errorf("planets = %+v", planets)
+	}
+
+	var daily struct{ Days []store.DailyStats }
+	get(t, srv.URL+"/api/stats/daily", 200, &daily)
+	if len(daily.Days) != 1 || daily.Days[0].Day != "2026-12-16" || daily.Days[0].XenoWins != 1 {
+		t.Errorf("daily = %+v", daily)
+	}
+
+	var hits struct{ Characters []store.CharacterHit }
+	get(t, srv.URL+"/api/characters?q=jane", 200, &hits)
+	if len(hits.Characters) != 1 || hits.Characters[0].ID != janeID {
+		t.Errorf("search = %+v", hits)
+	}
+	get(t, srv.URL+"/api/characters?q=fledg", 200, &hits)
+	if len(hits.Characters) != 0 {
+		t.Errorf("parasites should not be searchable: %+v", hits)
+	}
+	get(t, srv.URL+"/api/characters?q=%25%25", 200, &hits)
+	if len(hits.Characters) != 0 {
+		t.Errorf("wildcards must be escaped: %+v", hits)
+	}
+	get(t, srv.URL+"/api/characters?q=j", 400, nil)
+
+	var jane store.CharacterDetail
+	get(t, srv.URL+"/api/characters/"+itoa(janeID), 200, &jane)
+	if jane.Name != "Jane Holloway" || len(jane.Rounds) != 1 || jane.Rounds[0].Won == nil || *jane.Rounds[0].Won {
+		t.Errorf("jane = %+v", jane)
+	}
+	if len(jane.Awards) != 1 || jane.Awards[0].Name != "Bronze Heart" {
+		t.Errorf("jane's medal (listed with a rank prefix) not matched: %+v", jane.Awards)
+	}
+	var rav store.CharacterDetail
+	get(t, srv.URL+"/api/characters/"+itoa(ravagerID), 200, &rav)
+	if rav.Rounds[0].Won == nil || !*rav.Rounds[0].Won || len(rav.Awards) != 1 || rav.Awards[0].Kind != "jelly" {
+		t.Errorf("ravager = %+v", rav)
+	}
+	get(t, srv.URL+"/api/characters/999999", 404, nil)
+
+	// A player who opts out disappears from search and character pages and
+	// is masked on rosters, but still counts toward the side totals.
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	if _, err := conn.Exec(ctx, `UPDATE accounts SET hidden = TRUE WHERE username = 'alice'`); err != nil {
+		t.Fatal(err)
+	}
+	get(t, srv.URL+"/api/characters/"+itoa(janeID), 404, nil)
+	get(t, srv.URL+"/api/characters?q=jane", 200, &hits)
+	if len(hits.Characters) != 0 {
+		t.Errorf("hidden character still searchable: %+v", hits)
+	}
+	detail = store.RoundDetail{} // fresh value: omitted JSON fields would keep stale data
+	get(t, srv.URL+"/api/rounds/alamo/4242", 200, &detail)
+	masked := 0
+	for _, e := range detail.Roster {
+		if e.Name == "Jane Holloway" {
+			t.Error("hidden character name leaked on the roster")
+		}
+		if e.Hidden && e.Name == store.HiddenName && e.CharacterID == 0 {
+			masked++
+		}
+	}
+	if masked != 1 || len(detail.Roster) != 6 || detail.MarinePlayers != 2 {
+		t.Errorf("masked=%d roster=%d marines=%d", masked, len(detail.Roster), detail.MarinePlayers)
+	}
+
+	// Reprocessing keeps the opt-out.
+	if err := st.Process(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	get(t, srv.URL+"/api/characters/"+itoa(janeID), 404, nil)
+
+	resp, err := http.Get(srv.URL + "/api/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.Header.Get("Access-Control-Allow-Origin") != "*" {
+		t.Error("CORS header missing")
+	}
+}
+
+func itoa(n int64) string {
+	b, _ := json.Marshal(n)
+	return string(b)
+}

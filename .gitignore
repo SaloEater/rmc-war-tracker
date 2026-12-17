@@ -1,0 +1,8 @@
+# binaries
+/backend/wartracker
+/backend/bin/
+# local config
+.env
+# frontend (later)
+node_modules/
+dist/

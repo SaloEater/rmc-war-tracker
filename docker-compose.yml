@@ -1,0 +1,15 @@
+# Local development database.
+#   docker compose up -d
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: wartracker
+      POSTGRES_PASSWORD: wartracker
+      POSTGRES_DB: wartracker
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+volumes:
+  pgdata:
