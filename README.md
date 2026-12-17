@@ -66,6 +66,17 @@ Nothing is ever removed from those tables, so jobs the game has dropped and old 
 
 ### Configuration
 
+The simplest way to configure everything is a settings file. Copy `.env.example` in the repository root to `.env`, fill it in, and start the server with no flags:
+
+```bash
+cp .env.example .env
+cd backend && ./wartracker serve
+```
+
+`.env` is ignored by git, so keys in it are never committed. The server looks for it in the current folder, then one folder up; set `ENV_FILE` to use another path. A variable set in the shell overrides the file, and a command line flag overrides both. The website's dev server reads `API_URL` from the same file.
+
+Every setting, with its flag and variable:
+
 | Flag | Environment variable | Default |
 |---|---|---|
 | `-db` | `DATABASE_URL` | `postgres://wartracker:wartracker@localhost:5432/wartracker?sslmode=disable` |
@@ -81,7 +92,9 @@ Nothing is ever removed from those tables, so jobs the game has dropped and old 
 | `-oidc-client-id` | `OIDC_CLIENT_ID` | none (login off) |
 | (no flag) | `OIDC_CLIENT_SECRET` | none |
 | `-oidc-issuer` | `OIDC_ISSUER` | `https://account.spacestation14.com` |
-| `-dev-login` | (no variable) | off |
+| `-dev-login` | `DEV_LOGIN` | off |
+| `-ingest-every` | `INGEST_EVERY` | off |
+| `-sync-gamedata-every` | `SYNC_GAMEDATA_EVERY` | off |
 
 A full backfill is one request of about 1.6 MB per round with a 0.5 s pause in between (`-delay`). The replay host belongs to the RMC-14 team: keep the pause, and put a way to contact you in the User-Agent.
 
@@ -185,6 +198,7 @@ backend/internal/process     winner, side, awards: pure functions of the raw fil
 backend/internal/gamedata    job names, factions and result sentences read from the RMC-14 repo
 backend/internal/store       Postgres schema and queries
 backend/internal/ingest      crawl, download, store, process
+backend/internal/envfile     reads the .env settings file
 backend/internal/auth        login with an SS14 account (OpenID Connect)
 backend/internal/api         HTTP API, login endpoints, optional static site
 frontend/src/pages           one file per page

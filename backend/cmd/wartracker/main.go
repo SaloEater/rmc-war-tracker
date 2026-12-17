@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -25,6 +26,7 @@ import (
 	"wartracker/internal/api"
 	"wartracker/internal/auth"
 	"wartracker/internal/crawler"
+	"wartracker/internal/envfile"
 	"wartracker/internal/gamedata"
 	"wartracker/internal/ingest"
 	"wartracker/internal/remotezip"
@@ -44,8 +46,51 @@ func env(key, fallback string) string {
 	return fallback
 }
 
+// envDuration and envBool read optional settings; a bad value stops the
+// program rather than being silently ignored.
+func envDuration(key string) time.Duration {
+	v := os.Getenv(key)
+	if v == "" {
+		return 0
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%s=%q is not a duration like 10m or 24h\n", key, v)
+		os.Exit(2)
+	}
+	return d
+}
+
+func envBool(key string) bool {
+	v := os.Getenv(key)
+	if v == "" {
+		return false
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%s=%q must be true or false\n", key, v)
+		os.Exit(2)
+	}
+	return b
+}
+
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	// Settings file: ENV_FILE if given, otherwise .env here or one folder
+	// up (the repository root when started from backend/).
+	candidates := []string{".env", filepath.Join("..", ".env")}
+	if p := os.Getenv("ENV_FILE"); p != "" {
+		candidates = []string{p}
+	}
+	if used, err := envfile.Load(candidates...); err != nil {
+		log.Error("fatal", "err", err)
+		os.Exit(1)
+	} else if used != "" {
+		log.Info("settings loaded", "file", used)
+	} else if p := os.Getenv("ENV_FILE"); p != "" {
+		log.Error("fatal", "err", "ENV_FILE "+p+" does not exist")
+		os.Exit(1)
+	}
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: wartracker <migrate|ingest|reprocess|sync-gamedata|serve> [flags]")
 		os.Exit(2)
@@ -67,18 +112,18 @@ func run(ctx context.Context, log *slog.Logger, cmd string, args []string) error
 	limit := fs.Int("limit", 0, "ingest: stop after this many new replays (0 = no limit)")
 	delay := fs.Duration("delay", 500*time.Millisecond, "ingest: pause between replay downloads")
 	addr := fs.String("addr", env("LISTEN_ADDR", ":8080"), "serve: listen address (env LISTEN_ADDR)")
-	every := fs.Duration("ingest-every", 0, "serve: also ingest on this interval, e.g. 10m (0 = off)")
+	every := fs.Duration("ingest-every", envDuration("INGEST_EVERY"), "serve: also ingest on this interval, e.g. 10m (0 = off; env INGEST_EVERY)")
 	origin := fs.String("allow-origin", env("ALLOW_ORIGIN", ""), "serve: Access-Control-Allow-Origin value (env ALLOW_ORIGIN)")
 	static := fs.String("static", env("STATIC_DIR", ""), "serve: folder with the built website, e.g. ../frontend/dist (env STATIC_DIR)")
 	gameRepo := fs.String("game-repo", env("GAME_REPO", gamedata.DefaultRepo), "sync-gamedata: RMC-14 repository URL (env GAME_REPO)")
 	gameRef := fs.String("game-ref", env("GAME_REF", "master"), "sync-gamedata: branch or tag to read (env GAME_REF)")
 	gameDir := fs.String("game-dir", env("GAME_DIR", ""), "sync-gamedata: folder for the partial checkout (default: in the user cache folder; env GAME_DIR)")
-	syncEvery := fs.Duration("sync-gamedata-every", 0, "serve: also sync game data on this interval, e.g. 24h (0 = off)")
+	syncEvery := fs.Duration("sync-gamedata-every", envDuration("SYNC_GAMEDATA_EVERY"), "serve: also sync game data on this interval, e.g. 24h (0 = off; env SYNC_GAMEDATA_EVERY)")
 	publicURL := fs.String("public-url", env("PUBLIC_URL", ""), "serve: the site's address as players see it, e.g. https://war.example.org (env PUBLIC_URL)")
 	oidcIssuer := fs.String("oidc-issuer", env("OIDC_ISSUER", auth.DefaultIssuer), "serve: SS14 account service (env OIDC_ISSUER)")
 	oidcID := fs.String("oidc-client-id", env("OIDC_CLIENT_ID", ""), "serve: client ID issued by the account service; enables login (env OIDC_CLIENT_ID)")
 	oidcSecret := env("OIDC_CLIENT_SECRET", "") // environment only: flags show up in process lists
-	devLogin := fs.Bool("dev-login", false, "serve: allow login as any player WITHOUT a password, for local testing only")
+	devLogin := fs.Bool("dev-login", envBool("DEV_LOGIN"), "serve: allow login as any player WITHOUT a password, for local testing only (env DEV_LOGIN)")
 	fs.Parse(args)
 
 	st, err := store.Open(ctx, *dsn)
