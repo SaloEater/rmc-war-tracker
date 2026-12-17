@@ -20,6 +20,8 @@ export interface RosterEntry {
   characterId?: number;
   name: string;
   job: string;
+  /** Display name from the game files; absent for jobs the game repo does not list. */
+  jobName?: string;
   jobHistory: string[];
   side: Side;
   minor: boolean;
@@ -71,6 +73,8 @@ export interface CharacterHit {
 
 export interface CharacterRound extends RoundSummary {
   job: string;
+  /** Display name from the game files; absent for jobs the game repo does not list. */
+  jobName?: string;
   side: Side;
   won: boolean | null;
 }

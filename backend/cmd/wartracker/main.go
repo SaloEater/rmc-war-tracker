@@ -3,6 +3,7 @@
 //	wartracker migrate              apply database migrations
 //	wartracker ingest [flags]       fetch replays that are not stored yet
 //	wartracker reprocess            rebuild derived tables from stored raw data
+//	wartracker sync-gamedata        refresh job names, factions and result sentences from the RMC-14 repository
 //	wartracker serve [flags]        run the HTTP API (and optional periodic ingest)
 package main
 
@@ -15,12 +16,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
 	"wartracker/internal/api"
 	"wartracker/internal/crawler"
+	"wartracker/internal/gamedata"
 	"wartracker/internal/ingest"
 	"wartracker/internal/remotezip"
 	"wartracker/internal/store"
@@ -42,7 +45,7 @@ func env(key, fallback string) string {
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: wartracker <migrate|ingest|reprocess|serve> [flags]")
+		fmt.Fprintln(os.Stderr, "usage: wartracker <migrate|ingest|reprocess|sync-gamedata|serve> [flags]")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -65,6 +68,10 @@ func run(ctx context.Context, log *slog.Logger, cmd string, args []string) error
 	every := fs.Duration("ingest-every", 0, "serve: also ingest on this interval, e.g. 10m (0 = off)")
 	origin := fs.String("allow-origin", env("ALLOW_ORIGIN", ""), "serve: Access-Control-Allow-Origin value (env ALLOW_ORIGIN)")
 	static := fs.String("static", env("STATIC_DIR", ""), "serve: folder with the built website, e.g. ../frontend/dist (env STATIC_DIR)")
+	gameRepo := fs.String("game-repo", env("GAME_REPO", gamedata.DefaultRepo), "sync-gamedata: RMC-14 repository URL (env GAME_REPO)")
+	gameRef := fs.String("game-ref", env("GAME_REF", "master"), "sync-gamedata: branch or tag to read (env GAME_REF)")
+	gameDir := fs.String("game-dir", env("GAME_DIR", ""), "sync-gamedata: folder for the partial checkout (default: in the user cache folder; env GAME_DIR)")
+	syncEvery := fs.Duration("sync-gamedata-every", 0, "serve: also sync game data on this interval, e.g. 24h (0 = off)")
 	fs.Parse(args)
 
 	st, err := store.Open(ctx, *dsn)
@@ -92,6 +99,57 @@ func run(ctx context.Context, log *slog.Logger, cmd string, args []string) error
 		}, nil
 	}
 
+	reprocess := func() error {
+		ids, err := st.RawIDs(ctx)
+		if err != nil {
+			return err
+		}
+		failed := 0
+		for _, id := range ids {
+			if err := st.Process(ctx, id); err != nil {
+				failed++
+				log.Warn("reprocess failed", "raw_id", id, "err", err)
+			}
+		}
+		log.Info("reprocess finished", "replays", len(ids), "failed", failed)
+		return nil
+	}
+
+	// syncGameData refreshes the lookups and, when something changed,
+	// rebuilds the derived tables so old rounds pick the change up.
+	syncGameData := func() error {
+		dir := *gameDir
+		if dir == "" {
+			cache, err := os.UserCacheDir()
+			if err != nil {
+				return fmt.Errorf("no cache folder, set -game-dir: %w", err)
+			}
+			dir = filepath.Join(cache, "rmc-war-tracker", "gamedata")
+		}
+		commit, err := gamedata.Fetch(ctx, *gameRepo, *gameRef, dir)
+		if err != nil {
+			return err
+		}
+		data, err := gamedata.Load(dir)
+		if err != nil {
+			return err
+		}
+		data.Commit = commit
+		for _, w := range data.Warnings {
+			log.Warn("game data file skipped", "detail", w)
+		}
+		ch, err := st.SaveGameData(ctx, data)
+		if err != nil {
+			return err
+		}
+		log.Info("game data synced", "commit", commit, "jobs", len(data.Jobs), "sentences", len(data.Outcomes),
+			"jobs_changed", ch.JobsChanged, "new_sentences", ch.NewOutcomes)
+		if ch.Changed() {
+			return reprocess()
+		}
+		return nil
+	}
+
 	switch cmd {
 	case "migrate":
 		log.Info("migrations applied")
@@ -114,21 +172,26 @@ func run(ctx context.Context, log *slog.Logger, cmd string, args []string) error
 		return err
 
 	case "reprocess":
-		ids, err := st.RawIDs(ctx)
-		if err != nil {
-			return err
-		}
-		failed := 0
-		for _, id := range ids {
-			if err := st.Process(ctx, id); err != nil {
-				failed++
-				log.Warn("reprocess failed", "raw_id", id, "err", err)
-			}
-		}
-		log.Info("reprocess finished", "replays", len(ids), "failed", failed)
-		return nil
+		return reprocess()
+
+	case "sync-gamedata":
+		return syncGameData()
 
 	case "serve":
+		if *syncEvery > 0 {
+			go func() {
+				for {
+					if err := syncGameData(); err != nil && ctx.Err() == nil {
+						log.Warn("periodic game data sync failed", "err", err)
+					}
+					select {
+					case <-time.After(*syncEvery):
+					case <-ctx.Done():
+						return
+					}
+				}
+			}()
+		}
 		if *every > 0 {
 			in, err := newIngester()
 			if err != nil {

@@ -66,8 +66,45 @@ var outcomeRules = []struct {
 	{"ARES 3.2 Log Error", NoResult, WinnerUnknown},
 }
 
-// ClassifyOutcome determines the result from the round-end text.
-func ClassifyOutcome(roundEndText string) (Outcome, Winner) {
+// OutcomeSentence is a complete result sentence taken from the game's
+// localisation files.
+type OutcomeSentence struct {
+	Text    string
+	Outcome Outcome
+}
+
+// Lookups is reference data synced from the game repository. It refines the
+// built-in rules; a nil *Lookups means "built-in rules only".
+type Lookups struct {
+	JobSides map[string]Side   // job prototype ID -> faction
+	Outcomes []OutcomeSentence // every result sentence seen so far
+}
+
+// WinnerOf maps a result to the side that the campaign credits with it.
+func WinnerOf(o Outcome) Winner {
+	switch o {
+	case MajorMarineVictory, MinorMarineVictory:
+		return WinnerMarine
+	case MajorXenoVictory, MinorXenoVictory:
+		return WinnerXeno
+	case AllDied, SelfDestruct:
+		return WinnerDraw
+	}
+	return WinnerUnknown
+}
+
+// ClassifyOutcome determines the result from the round-end text. Sentences
+// synced from the game are tried first, then the built-in fragments, which
+// also cover wording from before the first sync.
+func ClassifyOutcome(roundEndText string, lk *Lookups) (Outcome, Winner) {
+	if lk != nil && len(lk.Outcomes) > 0 {
+		plain := StripMarkup(roundEndText)
+		for _, s := range lk.Outcomes {
+			if s.Text != "" && strings.Contains(plain, s.Text) {
+				return s.Outcome, WinnerOf(s.Outcome)
+			}
+		}
+	}
 	for _, r := range outcomeRules {
 		if strings.Contains(roundEndText, r.fragment) {
 			return r.outcome, r.winner
@@ -157,8 +194,14 @@ var sideOverrides = map[string]Side{
 	"CMCombatCorrespondent": SideOther,
 }
 
-// SideOfJob derives the faction from a job prototype ID.
-func SideOfJob(job string) Side {
+// SideOfJob derives the faction from a job prototype ID: from the synced job
+// list when the job is known there, otherwise from the shape of the ID.
+func SideOfJob(job string, lk *Lookups) Side {
+	if lk != nil {
+		if s, ok := lk.JobSides[job]; ok {
+			return s
+		}
+	}
 	if s, ok := sideOverrides[job]; ok {
 		return s
 	}
@@ -169,7 +212,9 @@ func SideOfJob(job string) Side {
 		return SideXeno
 	case strings.Contains(job, "Survivor"):
 		return SideSurvivor
-	case strings.HasPrefix(job, "RMCWeYa"):
+	case strings.HasPrefix(job, "RMCWeYa"), strings.Contains(job, "PVE"), strings.HasSuffix(job, "Pve"):
+		// Corporate staff, and PvE event roles (some are server-private
+		// and never appear in the public job list).
 		return SideOther
 	default:
 		return SideMarine
@@ -211,8 +256,8 @@ type Round struct {
 	Spectators     int // accounts that only watched
 }
 
-// Derive computes a Round from the raw final metadata.
-func Derive(f *replay.Final) Round {
+// Derive computes a Round from the raw final metadata. lk may be nil.
+func Derive(f *replay.Final, lk *Lookups) Round {
 	r := Round{
 		RoundID:  f.RoundID,
 		Server:   f.ServerName,
@@ -228,7 +273,7 @@ func Derive(f *replay.Final) Round {
 	if d, err := replay.ParseTimeSpan(f.Duration); err == nil {
 		r.Duration = d
 	}
-	r.Outcome, r.Winner = ClassifyOutcome(f.RoundEndText)
+	r.Outcome, r.Winner = ClassifyOutcome(f.RoundEndText, lk)
 
 	for _, p := range f.Players {
 		// An observer entry with no job is someone who never took a body:
@@ -252,7 +297,7 @@ func Derive(f *replay.Final) Round {
 			ICName:      p.ICName,
 			Jobs:        jobs,
 			FinalJob:    final,
-			Side:        SideOfJob(final),
+			Side:        SideOfJob(final, lk),
 			Observer:    p.Observer,
 			Minor:       minorJobs[final],
 		})

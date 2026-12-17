@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -24,7 +25,12 @@ var migrations embed.FS
 var ErrNotFound = errors.New("store: not found")
 
 // Store wraps a connection pool.
-type Store struct{ pool *pgxpool.Pool }
+type Store struct {
+	pool *pgxpool.Pool
+
+	lookupMu sync.Mutex
+	lookups  *process.Lookups // cached; cleared when game data is saved
+}
 
 // Open connects to Postgres.
 func Open(ctx context.Context, dsn string) (*Store, error) {
@@ -156,7 +162,11 @@ func (s *Store) Process(ctx context.Context, rawID int64) error {
 	if err != nil {
 		return err
 	}
-	round := process.Derive(final)
+	lk, err := s.Lookups(ctx)
+	if err != nil {
+		return err
+	}
+	round := process.Derive(final, lk)
 
 	startedAt, forkVersion := raw.FileStartedAt, ""
 	if startYAML != nil {

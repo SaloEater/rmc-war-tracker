@@ -16,7 +16,11 @@ export function Character() {
   const won = c.rounds.filter((r) => r.won === true).length;
   const lost = c.rounds.filter((r) => r.won === false).length;
   const jobs = new Map<string, number>();
-  for (const r of c.rounds) jobs.set(r.job, (jobs.get(r.job) ?? 0) + 1);
+  const names = new Map<string, string | undefined>();
+  for (const r of c.rounds) {
+    jobs.set(r.job, (jobs.get(r.job) ?? 0) + 1);
+    names.set(r.job, r.jobName);
+  }
   const topJobs = [...jobs.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
   const side = c.rounds[0]?.side ?? "unknown";
 
@@ -53,7 +57,7 @@ export function Character() {
           <p className="roles">
             {topJobs.map(([job, n]) => (
               <span key={job} className="chip">
-                {jobName(job)} <b>{n}</b>
+                {jobName(job, names.get(job))} <b>{n}</b>
               </span>
             ))}
           </p>
@@ -89,7 +93,7 @@ export function Character() {
         </div>
         <RoundTable extraHead={<th>Role</th>}>
           {c.rounds.map((r) => (
-            <RoundRow key={`${r.server}-${r.roundId}`} round={r} extra={<td>{jobName(r.job)}</td>} />
+            <RoundRow key={`${r.server}-${r.roundId}`} round={r} extra={<td>{jobName(r.job, r.jobName)}</td>} />
           ))}
         </RoundTable>
       </section>

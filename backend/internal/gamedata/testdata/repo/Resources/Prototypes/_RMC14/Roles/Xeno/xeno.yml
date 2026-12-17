@@ -1,0 +1,4 @@
+- type: job
+  parent: CMJobBase
+  id: CMXenoRavager
+  name: cm-job-name-xeno-ravager

@@ -1,0 +1,8 @@
+- type: job
+  parent: CMJobBase
+  id: CMLiaison
+  name: cm-job-name-liaison
+- type: job
+  parent: CMJobBase
+  id: RMCNoName
+  name: missing-key

@@ -126,7 +126,9 @@ Reference numbers from that 32-round sample (15–16 Dec 2026): xenos 20 wins, m
 Sentences, job IDs and job display names change as the game is developed. Do not hardcode them permanently. Add a small sync job that periodically reads these paths from the public RMC-14 repository and rebuilds the lookup tables:
 
 - `Resources/Locale/en-US/_RMC14/` — display text, including the result sentences.
-- `Resources/Prototypes/_RMC14/Roles/Jobs/` — job definitions (subfolders `Marine`, `Xeno`, `Survivor`, `Other`, …), from which job ID → display name and side can be derived.
+- `Resources/Prototypes/_RMC14/Roles/` — job definitions. Xeno castes are in `Roles/Xeno/`; the rest are under `Roles/Jobs/` in subfolders `Marine`, `Survivor`, `Other`, `Factions` (response teams, ghost-bar roles) and `PVE`. The folder gives the side; the `name` field is a localisation key, and a job without one inherits it through `parent`.
+
+Verified while building this: the folder is a better guide to the side than the job ID. ID-based rules counted ghost-bar and response-team roles as marines, inflating marine head counts by up to 32 in a round. Some jobs seen in replays are not in the public repository at all (server-private event roles), so ID-based rules must remain as a fallback.
 
 ### 3.7 Fallback source
 

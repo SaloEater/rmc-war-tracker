@@ -89,6 +89,7 @@ type RosterEntry struct {
 	CharacterID int64    `json:"characterId,omitempty"` // omitted for hidden players
 	Name        string   `json:"name"`
 	Job         string   `json:"job"`
+	JobName     string   `json:"jobName,omitempty"` // display name from the game, when known
 	JobHistory  []string `json:"jobHistory"`
 	Side        string   `json:"side"`
 	Minor       bool     `json:"minor"`
@@ -135,8 +136,9 @@ func (s *Store) GetRound(ctx context.Context, server string, roundID int) (*Roun
 	}
 
 	rows, err := s.pool.Query(ctx, `
-		SELECT c.id, c.ic_name, p.final_job, p.jobs, p.side, p.minor, a.hidden
+		SELECT c.id, c.ic_name, p.final_job, COALESCE(j.name, ''), p.jobs, p.side, p.minor, a.hidden
 		FROM participations p JOIN characters c ON c.id = p.character_id JOIN accounts a ON a.guid = c.account_guid
+			LEFT JOIN job_lookup j ON j.job_id = p.final_job
 		WHERE p.raw_id = $1 ORDER BY p.side, p.minor, p.final_job, c.ic_name`, rawID)
 	if err != nil {
 		return nil, err
@@ -145,7 +147,7 @@ func (s *Store) GetRound(ctx context.Context, server string, roundID int) (*Roun
 	d.Roster = []RosterEntry{}
 	for rows.Next() {
 		var e RosterEntry
-		if err := rows.Scan(&e.CharacterID, &e.Name, &e.Job, &e.JobHistory, &e.Side, &e.Minor, &e.Hidden); err != nil {
+		if err := rows.Scan(&e.CharacterID, &e.Name, &e.Job, &e.JobName, &e.JobHistory, &e.Side, &e.Minor, &e.Hidden); err != nil {
 			return nil, err
 		}
 		if e.Hidden {
@@ -278,9 +280,10 @@ func (s *Store) SearchCharacters(ctx context.Context, q string, limit int) ([]Ch
 // CharacterRound is one round in a character's history.
 type CharacterRound struct {
 	RoundSummary
-	Job  string `json:"job"`
-	Side string `json:"side"`
-	Won  *bool  `json:"won"` // nil for draws, unclassified rounds and non-combatant sides
+	Job     string `json:"job"`
+	JobName string `json:"jobName,omitempty"`
+	Side    string `json:"side"`
+	Won     *bool  `json:"won"` // nil for draws, unclassified rounds and non-combatant sides
 }
 
 // CharacterDetail is the character page.
@@ -306,8 +309,9 @@ func (s *Store) GetCharacter(ctx context.Context, id int64) (*CharacterDetail, e
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT r.server, r.round_id, r.started_at, r.duration_seconds, r.ship, r.planet, r.outcome, r.winner,
-			r.marine_players, r.xeno_players, p.final_job, p.side
+			r.marine_players, r.xeno_players, p.final_job, COALESCE(j.name, ''), p.side
 		FROM participations p JOIN rounds r ON r.raw_id = p.raw_id
+			LEFT JOIN job_lookup j ON j.job_id = p.final_job
 		WHERE p.character_id = $1 ORDER BY r.started_at DESC LIMIT 500`, id)
 	if err != nil {
 		return nil, err
@@ -316,7 +320,7 @@ func (s *Store) GetCharacter(ctx context.Context, id int64) (*CharacterDetail, e
 	d.Rounds = []CharacterRound{}
 	for rows.Next() {
 		var cr CharacterRound
-		if err := scanRound(rows, &cr.RoundSummary, &cr.Job, &cr.Side); err != nil {
+		if err := scanRound(rows, &cr.RoundSummary, &cr.Job, &cr.JobName, &cr.Side); err != nil {
 			return nil, err
 		}
 		if (cr.Winner == "marine" || cr.Winner == "xeno") && (cr.Side == "marine" || cr.Side == "xeno") {

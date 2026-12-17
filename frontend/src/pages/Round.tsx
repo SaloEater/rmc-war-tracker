@@ -156,7 +156,7 @@ function JobGroups({ entries }: { entries: RosterEntry[] }) {
       {groups.map(([job, list]) => (
         <div key={job} className="job">
           <h4>
-            {jobName(job)} <span className="job-n">{list.length}</span>
+            {jobName(job, list[0].jobName)} <span className="job-n">{list.length}</span>
           </h4>
           <ul>
             {list.map((e, i) => (

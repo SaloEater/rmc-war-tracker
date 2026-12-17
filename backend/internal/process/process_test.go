@@ -29,7 +29,7 @@ func TestClassifyOutcome(t *testing.T) {
 		{"", Unclassified, WinnerUnknown},
 	}
 	for _, c := range cases {
-		o, w := ClassifyOutcome(c.text)
+		o, w := ClassifyOutcome(c.text, nil)
 		if o != c.outcome || w != c.winner {
 			t.Errorf("%.50q: got %s/%s, want %s/%s", c.text, o, w, c.outcome, c.winner)
 		}
@@ -50,7 +50,7 @@ func TestSideOfJob(t *testing.T) {
 		"":                          SideUnknown,
 	}
 	for job, want := range cases {
-		if got := SideOfJob(job); got != want {
+		if got := SideOfJob(job, nil); got != want {
 			t.Errorf("SideOfJob(%q) = %s, want %s", job, got, want)
 		}
 	}
@@ -66,7 +66,7 @@ func loadRound(t *testing.T) Round {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Derive(f)
+	return Derive(f, nil)
 }
 
 func TestDeriveRound(t *testing.T) {
@@ -137,5 +137,32 @@ func TestParseEndTextMinimal(t *testing.T) {
 	}
 	if e := ParseEndText(""); e.ResultText != "" {
 		t.Errorf("empty text gave %+v", e)
+	}
+}
+
+func TestLookupsTakePrecedence(t *testing.T) {
+	lk := &Lookups{
+		JobSides: map[string]Side{"CMSomeNewCorporateJob": SideOther, "RMCQueenMother": SideXeno},
+		Outcomes: []OutcomeSentence{{Text: "A brand new sentence for a marine win.", Outcome: MajorMarineVictory}},
+	}
+	if got := SideOfJob("CMSomeNewCorporateJob", lk); got != SideOther {
+		t.Errorf("synced side not used: %s", got)
+	}
+	if got := SideOfJob("RMCQueenMother", lk); got != SideXeno {
+		t.Errorf("synced side not used: %s", got)
+	}
+	if got := SideOfJob("CMXenoRunner", lk); got != SideXeno {
+		t.Errorf("unknown job should fall back to the ID rules: %s", got)
+	}
+	if got := SideOfJob("RMCPVEBlackOpsMedic", nil); got != SideOther {
+		t.Errorf("PvE event role should not count as a marine: %s", got)
+	}
+	o, w := ClassifyOutcome("[color=red]A brand new sentence[/color] for a marine win.\nMedal Awards:", lk)
+	if o != MajorMarineVictory || w != WinnerMarine {
+		t.Errorf("synced sentence not used: %s %s", o, w)
+	}
+	o, w = ClassifyOutcome("With no prey left to hunt, the xenonids roam freely.", lk)
+	if o != MajorXenoVictory || w != WinnerXeno {
+		t.Errorf("built-in fragments should still apply: %s %s", o, w)
 	}
 }

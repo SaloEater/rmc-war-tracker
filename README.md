@@ -13,7 +13,7 @@ The full project brief, including the data source and its quirks, is in [`docs/s
 | Read-only JSON API | Working |
 | Campaign rules (planet progress, sieges) | Not started |
 | Login with SS14 account, opt-out UI | Not started (the `hidden` flag exists in the database and the API honours it) |
-| Sync of job and text lookups from the RMC-14 repo | Not started (lookups are hardcoded in `internal/process`) |
+| Sync of job names, factions and result sentences from the RMC-14 repo | Working (`wartracker sync-gamedata`) |
 | Website (React): planets, rounds, round page, characters, three themes | Working |
 
 ## How it works
@@ -52,6 +52,18 @@ Serve the API on port 8080 and keep ingesting every 10 minutes:
 
 Other commands: `migrate` (apply schema only; every command does this on start) and `reprocess` (rebuild derived tables from stored raw data).
 
+### Game data sync
+
+Job display names, which faction each job belongs to, and the sentences that announce each result come from the RMC-14 repository, so new jobs and reworded results need no code change:
+
+```bash
+./wartracker sync-gamedata
+```
+
+This needs the `git` command. It downloads only the two folders it reads (a few megabytes) into the user cache folder, stores the result in the `job_lookup` and `outcome_texts` tables, and rebuilds the derived tables if anything changed. Run it once after the first ingest; to keep it fresh, add `-sync-gamedata-every 24h` to `serve`.
+
+Nothing is ever removed from those tables, so jobs the game has dropped and old wordings of a result still resolve for old rounds. Jobs the public repository does not list (some servers run private event roles) fall back to rules based on the job ID in `internal/process`, as do all jobs before the first sync.
+
 ### Configuration
 
 | Flag | Environment variable | Default |
@@ -62,6 +74,9 @@ Other commands: `migrate` (apply schema only; every command does this on start) 
 | `-addr` | `LISTEN_ADDR` | `:8080` |
 | `-allow-origin` | `ALLOW_ORIGIN` | none |
 | `-static` | `STATIC_DIR` | none (API only) |
+| `-game-repo` | `GAME_REPO` | `https://github.com/RMC-14/RMC-14` |
+| `-game-ref` | `GAME_REF` | `master` |
+| `-game-dir` | `GAME_DIR` | `rmc-war-tracker/gamedata` in the user cache folder |
 
 A full backfill is one request of about 1.6 MB per round with a 0.5 s pause in between (`-delay`). The replay host belongs to the RMC-14 team: keep the pause, and put a way to contact you in the User-Agent.
 
@@ -128,6 +143,7 @@ backend/internal/remotezip   read single files from a remote zip via range reque
 backend/internal/crawler     walk the replay host's directory listing
 backend/internal/replay      metadata file formats
 backend/internal/process     winner, side, awards: pure functions of the raw file
+backend/internal/gamedata    job names, factions and result sentences read from the RMC-14 repo
 backend/internal/store       Postgres schema and queries
 backend/internal/ingest      crawl, download, store, process
 backend/internal/api         HTTP API, optional static site

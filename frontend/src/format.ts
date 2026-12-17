@@ -54,8 +54,12 @@ export const sideLabel: Record<Side, string> = {
   unknown: "Unknown",
 };
 
-/** Turns a job prototype ID such as "CMXenoRavager" into "Ravager". */
-export function jobName(id: string): string {
+/**
+ * Display name of a job: the game's own name when the API has it, otherwise
+ * a readable form of the prototype ID ("CMXenoRavager" becomes "Ravager").
+ */
+export function jobName(id: string, name?: string): string {
+  if (name) return name;
   if (!id) return "Unknown";
   const bare = id.replace(/^(CM|RMC)/, "").replace(/^Xeno(?=[A-Z])/, "");
   return bare

@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"wartracker/internal/api"
+	"wartracker/internal/gamedata"
 	"wartracker/internal/store"
 )
 
@@ -303,4 +304,48 @@ func TestStaticSite(t *testing.T) {
 func itoa(n int64) string {
 	b, _ := json.Marshal(n)
 	return string(b)
+}
+
+func TestGameDataLookups(t *testing.T) {
+	st, srv, _ := setup(t)
+	ctx := context.Background()
+	id := seed(t, st)
+
+	data := &gamedata.Data{
+		Commit: "abc123",
+		Jobs: []gamedata.Job{
+			{ID: "CMSquadLeader", Name: "Squad Leader", Side: "marine"},
+			{ID: "CMRifleman", Name: "Ghost Bar Patron", Side: "other"}, // pretend the game moved this job
+		},
+		Outcomes: []gamedata.OutcomeText{{Key: "cm-distress-signal-alldied", Outcome: "AllDied", Text: "Nobody made it."}},
+	}
+	ch, err := st.SaveGameData(ctx, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ch.JobsChanged != 2 || ch.NewOutcomes != 1 || !ch.Changed() {
+		t.Errorf("first save: %+v", ch)
+	}
+	if ch, err = st.SaveGameData(ctx, data); err != nil || ch.Changed() {
+		t.Errorf("saving the same data again should change nothing: %+v %v", ch, err)
+	}
+	if err := st.Process(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+
+	var detail store.RoundDetail
+	get(t, srv.URL+"/api/rounds/alamo/4242", 200, &detail)
+	seen := map[string]store.RosterEntry{}
+	for _, e := range detail.Roster {
+		seen[e.Job] = e
+	}
+	if e := seen["CMSquadLeader"]; e.JobName != "Squad Leader" || e.Side != "marine" {
+		t.Errorf("squad leader = %+v", e)
+	}
+	if e := seen["CMRifleman"]; e.JobName != "Ghost Bar Patron" || e.Side != "other" {
+		t.Errorf("synced side and name should win over the ID rules: %+v", e)
+	}
+	if e := seen["CMXenoQueen"]; e.JobName != "" || e.Side != "xeno" {
+		t.Errorf("a job missing from the lookup should fall back: %+v", e)
+	}
 }

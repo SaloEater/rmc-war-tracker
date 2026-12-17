@@ -1,0 +1,15 @@
+﻿- type: job
+  parent: CMJobBase
+  id: CMRifleman
+  name: cm-job-name-rifleman
+  special:
+  - !type:AddComponentSpecial
+    components:
+    - type: Foo
+
+- type: startingGear
+  id: CMGearRifleman
+
+- type: job
+  parent: [ CMRifleman, CMJobBase ]
+  id: CMRiflemanShotgun
