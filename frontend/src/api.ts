@@ -27,6 +27,8 @@ export interface RosterEntry {
   department?: string;
   /** Marine chain-of-command level; higher outranks lower. */
   authority: number;
+  /** Playtime the job requires before it can be taken, in seconds. */
+  unlockSeconds: number;
   /** Xeno tier 0-3, 4 for queen and king, -1 when unknown. */
   tier: number;
   side: Side;

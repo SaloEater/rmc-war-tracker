@@ -47,7 +47,10 @@ type Job struct {
 
 	Department string // display name, e.g. "Medbay"; empty when the job is in none
 	Authority  int    // chain-of-command level for marines; higher outranks lower
-	Tier       int    // xeno evolution tier 0-3, TierLeader for queen and king, -1 when unknown
+	// UnlockSeconds is the longest single playtime requirement of the job:
+	// roughly how long someone must have played before they may take it.
+	UnlockSeconds int
+	Tier          int // xeno evolution tier 0-3, TierLeader for queen and king, -1 when unknown
 }
 
 // OutcomeText is one round-end sentence and the result it stands for.
@@ -180,6 +183,10 @@ type prototype struct {
 	Parent    any      `yaml:"parent"`               // a string or a list of strings
 	Authority *int     `yaml:"marineAuthorityLevel"` // jobs
 	Roles     []string `yaml:"roles"`                // departments
+	// jobs: playtime needed in a role, a department or overall
+	Requirements []struct {
+		Time int `yaml:"time"`
+	} `yaml:"requirements"`
 	// entities
 	Components []struct {
 		Type string `yaml:"type"`
@@ -289,6 +296,7 @@ func loadJobs(root string, names map[string]string, tiers map[string]int, d *Dat
 	type raw struct {
 		name, parent, side string
 		authority          *int
+		unlock             *int // nil when the job lists no requirements of its own
 	}
 	all := map[string]raw{}
 	// A job can sit in several departments (the chief medical officer is in
@@ -314,7 +322,15 @@ func loadJobs(root string, names map[string]string, tiers map[string]int, d *Dat
 					break
 				}
 			}
-			all[p.ID] = raw{name: p.Name, parent: firstParent(p.Parent), side: side, authority: p.Authority}
+			r := raw{name: p.Name, parent: firstParent(p.Parent), side: side, authority: p.Authority}
+			if p.Requirements != nil {
+				longest := 0
+				for _, req := range p.Requirements {
+					longest = max(longest, req.Time)
+				}
+				r.unlock = &longest
+			}
+			all[p.ID] = r
 		}
 	})
 	if err != nil {
@@ -324,8 +340,8 @@ func loadJobs(root string, names map[string]string, tiers map[string]int, d *Dat
 	for id, r := range all {
 		// A job without its own name, side or authority takes its parent's
 		// (weapon variants of one role, for example).
-		nameKey, side, authority := r.name, r.side, r.authority
-		for p, hops := r.parent, 0; (nameKey == "" || side == "" || authority == nil) && p != "" && hops < 16; hops++ {
+		nameKey, side, authority, unlock := r.name, r.side, r.authority, r.unlock
+		for p, hops := r.parent, 0; (nameKey == "" || side == "" || authority == nil || unlock == nil) && p != "" && hops < 16; hops++ {
 			pr, ok := all[p]
 			if !ok {
 				break
@@ -339,6 +355,9 @@ func loadJobs(root string, names map[string]string, tiers map[string]int, d *Dat
 			if authority == nil {
 				authority = pr.authority
 			}
+			if unlock == nil {
+				unlock = pr.unlock
+			}
 			p = pr.parent
 		}
 		if side == "" {
@@ -351,6 +370,9 @@ func loadJobs(root string, names map[string]string, tiers map[string]int, d *Dat
 		j := Job{ID: id, Name: name, Side: side, Department: dept[id], Tier: -1}
 		if authority != nil {
 			j.Authority = *authority
+		}
+		if unlock != nil {
+			j.UnlockSeconds = *unlock
 		}
 		if side == "xeno" {
 			j.Department = "" // the single "Xenonid" department says nothing

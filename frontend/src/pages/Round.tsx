@@ -143,6 +143,8 @@ function SidePanel(props: { side: "marine" | "xeno"; players: number; entries: R
 interface JobGroup {
   label: string;
   rank: number;
+  /** Playtime needed to unlock the job, in seconds. */
+  unlock: number;
   list: RosterEntry[];
 }
 interface Section {
@@ -169,16 +171,18 @@ function buildSections(entries: RosterEntry[], layout: "marine" | "xeno" | "mixe
     const { title, order } = sectionOf(e, layout);
     let sec = sections.get(title);
     if (!sec) sections.set(title, (sec = { title, order, jobs: [], count: 0, jobMap: new Map() }));
+    // Jobs are ordered by chain of command, then by the playtime needed to unlock them.
     // Variants of one role (a rifleman with a different weapon) share a display name and are counted together.
     const label = jobName(e.job, e.jobName);
     let group = sec.jobMap.get(label);
-    if (!group) sec.jobMap.set(label, (group = { label, rank: e.authority, list: [] }));
+    if (!group) sec.jobMap.set(label, (group = { label, rank: e.authority, unlock: e.unlockSeconds, list: [] }));
     group.rank = Math.max(group.rank, e.authority);
+    group.unlock = Math.max(group.unlock, e.unlockSeconds);
     group.list.push(e);
     sec.count++;
   }
   const out = [...sections.values()].map((sec) => {
-    const jobs = [...sec.jobMap.values()].sort((a, b) => b.rank - a.rank || b.list.length - a.list.length || a.label.localeCompare(b.label));
+    const jobs = [...sec.jobMap.values()].sort((a, b) => b.rank - a.rank || b.unlock - a.unlock || b.list.length - a.list.length || a.label.localeCompare(b.label));
     for (const j of jobs) j.list.sort((a, b) => a.name.localeCompare(b.name));
     // Departments without a fixed place sort by their most senior member.
     const order = sec.order === 0 && layout === "marine" ? Math.max(...jobs.map((j) => j.rank)) : sec.order;
@@ -251,6 +255,7 @@ function Hierarchy({ entries, layout }: { entries: RosterEntry[]; layout: "marin
                   type="button"
                   className="job-chip"
                   aria-pressed={active === j.label}
+                  title={j.unlock > 0 ? `Requires ${Math.round(j.unlock / 3600)} h of playtime` : undefined}
                   onClick={() => setFocus(active === j.label ? null : j.label)}
                 >
                   {j.label} <b>{j.list.length}</b>

@@ -3,6 +3,13 @@
   id: CMRifleman
   name: cm-job-name-rifleman
   marineAuthorityLevel: 1
+  requirements:
+  - !type:RoleTimeRequirement
+    role: CMJobX
+    time: 3600 # 1 hour
+  - !type:DepartmentTimeRequirement
+    department: CMSquad
+    time: 36000
   special:
   - !type:AddComponentSpecial
     components:

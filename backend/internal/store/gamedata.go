@@ -29,14 +29,15 @@ func (s *Store) SaveGameData(ctx context.Context, d *gamedata.Data) (GameDataCha
 	defer tx.Rollback(ctx)
 	for _, j := range d.Jobs {
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO job_lookup (job_id, name, side, department, authority, tier, source_commit)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)
+			INSERT INTO job_lookup (job_id, name, side, department, authority, tier, unlock_seconds, source_commit)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 			ON CONFLICT (job_id) DO UPDATE SET name = EXCLUDED.name, side = EXCLUDED.side,
 				department = EXCLUDED.department, authority = EXCLUDED.authority, tier = EXCLUDED.tier,
+				unlock_seconds = EXCLUDED.unlock_seconds,
 				source_commit = EXCLUDED.source_commit, updated_at = now()
-			WHERE (job_lookup.name, job_lookup.side, job_lookup.department, job_lookup.authority, job_lookup.tier)
-				IS DISTINCT FROM (EXCLUDED.name, EXCLUDED.side, EXCLUDED.department, EXCLUDED.authority, EXCLUDED.tier)`,
-			j.ID, j.Name, j.Side, j.Department, j.Authority, j.Tier, d.Commit)
+			WHERE (job_lookup.name, job_lookup.side, job_lookup.department, job_lookup.authority, job_lookup.tier, job_lookup.unlock_seconds)
+				IS DISTINCT FROM (EXCLUDED.name, EXCLUDED.side, EXCLUDED.department, EXCLUDED.authority, EXCLUDED.tier, EXCLUDED.unlock_seconds)`,
+			j.ID, j.Name, j.Side, j.Department, j.Authority, j.Tier, j.UnlockSeconds, d.Commit)
 		if err != nil {
 			return ch, err
 		}
