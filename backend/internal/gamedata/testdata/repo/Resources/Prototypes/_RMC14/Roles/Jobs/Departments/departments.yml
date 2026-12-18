@@ -1,0 +1,12 @@
+- type: department
+  id: CMCommand
+  name: department-CMCommand
+  roles:
+  - CMRifleman
+  - CMLiaison
+- type: department
+  id: CMSquad
+  name: department-CMSquad
+  roles:
+  - CMRifleman
+  - CMRiflemanShotgun

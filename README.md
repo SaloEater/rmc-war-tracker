@@ -60,7 +60,9 @@ Job display names, which faction each job belongs to, and the sentences that ann
 ./wartracker sync-gamedata
 ```
 
-This needs the `git` command. It downloads only the two folders it reads (a few megabytes) into the user cache folder, stores the result in the `job_lookup` and `outcome_texts` tables, and rebuilds the derived tables if anything changed. Run it once after the first ingest; to keep it fresh, add `-sync-gamedata-every 24h` to `serve`.
+It also reads each marine job's department and place in the chain of command, and each xeno caste's tier, which the round page uses to lay the roster out as a hierarchy.
+
+This needs the `git` command. It downloads only the three folders it reads (a few megabytes) into the user cache folder, stores the result in the `job_lookup` and `outcome_texts` tables, and rebuilds the derived tables if anything changed. Run it once after the first ingest; to keep it fresh, add `-sync-gamedata-every 24h` to `serve`.
 
 Nothing is ever removed from those tables, so jobs the game has dropped and old wordings of a result still resolve for old rounds. Jobs the public repository does not list (some servers run private event roles) fall back to rules based on the job ID in `internal/process`, as do all jobs before the first sync.
 

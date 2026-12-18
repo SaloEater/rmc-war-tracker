@@ -876,7 +876,7 @@ input[type="search"],
   break-inside: avoid;
   margin-bottom: 0.9rem;
 }
-.job h4 {
+.job h5 {
   font-size: 0.78rem;
   color: var(--muted);
   margin-bottom: 0.2rem;
@@ -896,6 +896,119 @@ input[type="search"],
 }
 .job a:hover {
   text-decoration: underline;
+}
+.hier {
+  display: grid;
+  gap: 0.9rem;
+}
+.lead-line {
+  font-size: 1.05rem;
+}
+.lead-label {
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: 0.78rem;
+  margin-right: 0.35rem;
+}
+.lead-line a {
+  font-weight: 600;
+}
+.job-index {
+  display: grid;
+  gap: 0.5rem;
+}
+.job-index-row {
+  display: grid;
+  grid-template-columns: 7.5rem 1fr;
+  gap: 0.6rem;
+  align-items: baseline;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+.job-index-title {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.job-index-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.job-chip {
+  padding: 0.15rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.job-chip b {
+  margin-left: 0.2rem;
+}
+.side-marine .job-chip b {
+  color: var(--marine);
+}
+.side-xeno .job-chip b {
+  color: var(--xeno);
+}
+.job-chip:hover {
+  border-color: var(--muted);
+}
+.job-chip[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.job-chip[aria-pressed="true"] b {
+  color: inherit;
+}
+[data-theme="marine"] .job-chip {
+  border-radius: 0;
+}
+.link-btn {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.names > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.875rem;
+  padding: 0.3rem 0;
+}
+.hier-section {
+  margin-top: 0.8rem;
+}
+.hier-title {
+  font-size: 0.95rem;
+  margin-bottom: 0.4rem;
+  padding-bottom: 0.2rem;
+  border-bottom: 1px solid var(--line);
+}
+.roles-block {
+  margin-top: 1rem;
+}
+.roles-block h2 {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  margin-bottom: 0.4rem;
+}
+@media (max-width: 480px) {
+  .job-index-row {
+    grid-template-columns: 1fr;
+    gap: 0.25rem;
+  }
 }
 .honours {
   display: grid;

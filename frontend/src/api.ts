@@ -23,6 +23,12 @@ export interface RosterEntry {
   /** Display name from the game files; absent for jobs the game repo does not list. */
   jobName?: string;
   jobHistory: string[];
+  /** Marine department from the game files, e.g. "Medbay". */
+  department?: string;
+  /** Marine chain-of-command level; higher outranks lower. */
+  authority: number;
+  /** Xeno tier 0-3, 4 for queen and king, -1 when unknown. */
+  tier: number;
   side: Side;
   minor: boolean;
   hidden: boolean;

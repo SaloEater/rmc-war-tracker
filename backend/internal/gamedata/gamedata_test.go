@@ -11,11 +11,14 @@ func TestLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantJobs := []Job{
-		{"CMLiaison", "Corporate Liaison", "other"},
-		{"CMRifleman", "Rifleman", "marine"},
-		{"CMRiflemanShotgun", "Rifleman", "marine"}, // name inherited from its parent
-		{"CMSurvivor", "Survivor", "survivor"},
-		{"CMXenoRavager", "Ravager", "xeno"},
+		{ID: "CMLiaison", Name: "Corporate Liaison", Side: "other", Department: "Command", Tier: -1},
+		// In Command and Marines: the more specific department wins.
+		{ID: "CMRifleman", Name: "Rifleman", Side: "marine", Department: "Marines", Authority: 1, Tier: -1},
+		// Name and authority inherited from its parent.
+		{ID: "CMRiflemanShotgun", Name: "Rifleman", Side: "marine", Department: "Marines", Authority: 1, Tier: -1},
+		{ID: "CMSurvivor", Name: "Survivor", Side: "survivor", Tier: -1},
+		// Tier read from the base entity the playable one inherits.
+		{ID: "CMXenoRavager", Name: "Ravager", Side: "xeno", Tier: 3},
 	}
 	// Left out: the abstract base (no folder side), the job whose name key
 	// has no text, and non-job prototypes.

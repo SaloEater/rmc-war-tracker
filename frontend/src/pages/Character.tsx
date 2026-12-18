@@ -21,7 +21,7 @@ export function Character() {
     jobs.set(r.job, (jobs.get(r.job) ?? 0) + 1);
     names.set(r.job, r.jobName);
   }
-  const topJobs = [...jobs.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+  const topJobs = [...jobs.entries()].sort((a, b) => b[1] - a[1]);
   const side = c.rounds[0]?.side ?? "unknown";
 
   return (
@@ -59,13 +59,16 @@ export function Character() {
           </div>
         </dl>
         {topJobs.length > 0 && (
-          <p className="roles">
-            {topJobs.map(([job, n]) => (
-              <span key={job} className="chip">
-                {jobName(job, names.get(job))} <b>{n}</b>
-              </span>
-            ))}
-          </p>
+          <div className="roles-block">
+            <h2>{c.xeno ? "Castes played" : "Roles played"}</h2>
+            <ul className="roles">
+              {topJobs.map(([job, n]) => (
+                <li key={job} className="chip">
+                  {jobName(job, names.get(job))} <b>{n}</b>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </section>
 

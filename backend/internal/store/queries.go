@@ -94,6 +94,10 @@ type RosterEntry struct {
 	Side        string   `json:"side"`
 	Minor       bool     `json:"minor"`
 	Hidden      bool     `json:"hidden"`
+	// From the game files, for laying the roster out as a hierarchy.
+	Department string `json:"department,omitempty"` // e.g. "Medbay"
+	Authority  int    `json:"authority"`            // marine chain of command; higher outranks lower
+	Tier       int    `json:"tier"`                 // xeno tier 0-3, 4 for queen and king, -1 unknown
 }
 
 // AwardEntry is a medal or royal jelly.
@@ -136,7 +140,8 @@ func (s *Store) GetRound(ctx context.Context, server string, roundID int) (*Roun
 	}
 
 	rows, err := s.pool.Query(ctx, `
-		SELECT c.id, COALESCE(NULLIF(p.ic_name, ''), c.ic_name), p.final_job, COALESCE(j.name, ''), p.jobs, p.side, p.minor, a.hidden
+		SELECT c.id, COALESCE(NULLIF(p.ic_name, ''), c.ic_name), p.final_job, COALESCE(j.name, ''), p.jobs, p.side, p.minor, a.hidden,
+			COALESCE(j.department, ''), COALESCE(j.authority, 0), COALESCE(j.tier, -1)
 		FROM participations p JOIN characters c ON c.id = p.character_id JOIN accounts a ON a.guid = c.account_guid
 			LEFT JOIN job_lookup j ON j.job_id = p.final_job
 		WHERE p.raw_id = $1 ORDER BY p.side, p.minor, p.final_job, 2`, rawID)
@@ -147,7 +152,7 @@ func (s *Store) GetRound(ctx context.Context, server string, roundID int) (*Roun
 	d.Roster = []RosterEntry{}
 	for rows.Next() {
 		var e RosterEntry
-		if err := rows.Scan(&e.CharacterID, &e.Name, &e.Job, &e.JobName, &e.JobHistory, &e.Side, &e.Minor, &e.Hidden); err != nil {
+		if err := rows.Scan(&e.CharacterID, &e.Name, &e.Job, &e.JobName, &e.JobHistory, &e.Side, &e.Minor, &e.Hidden, &e.Department, &e.Authority, &e.Tier); err != nil {
 			return nil, err
 		}
 		if e.Hidden {

@@ -2,6 +2,7 @@
   parent: CMJobBase
   id: CMRifleman
   name: cm-job-name-rifleman
+  marineAuthorityLevel: 1
   special:
   - !type:AddComponentSpecial
     components:

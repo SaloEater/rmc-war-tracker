@@ -26,7 +26,15 @@ import (
 const (
 	RolesPath  = "Resources/Prototypes/_RMC14/Roles"
 	LocalePath = "Resources/Locale/en-US/_RMC14"
+	XenosPath  = "Resources/Prototypes/_RMC14/Entities/Mobs/Xeno"
 )
+
+// TierLeader is the tier given to the castes that rule a hive. The game
+// files put them at tier 0, outside the evolution ladder.
+const TierLeader = 4
+
+// leaderJobs are the hive rulers.
+var leaderJobs = map[string]bool{"CMXenoQueen": true, "RMCXenoKing": true}
 
 // DefaultRepo is the upstream game repository.
 const DefaultRepo = "https://github.com/RMC-14/RMC-14"
@@ -36,6 +44,10 @@ type Job struct {
 	ID   string
 	Name string // display name, e.g. "Squad Leader"
 	Side string // marine | xeno | survivor | other
+
+	Department string // display name, e.g. "Medbay"; empty when the job is in none
+	Authority  int    // chain-of-command level for marines; higher outranks lower
+	Tier       int    // xeno evolution tier 0-3, TierLeader for queen and king, -1 when unknown
 }
 
 // OutcomeText is one round-end sentence and the result it stands for.
@@ -78,7 +90,6 @@ func Fetch(ctx context.Context, repoURL, ref, dir string) (string, error) {
 			{"-C", dir, "remote", "add", "origin", repoURL},
 			{"-C", dir, "config", "remote.origin.promisor", "true"},
 			{"-C", dir, "config", "remote.origin.partialclonefilter", "blob:none"},
-			{"-C", dir, "sparse-checkout", "set", "--cone", RolesPath, LocalePath},
 		}
 		for _, s := range steps {
 			if _, err := git(s...); err != nil {
@@ -86,6 +97,11 @@ func Fetch(ctx context.Context, repoURL, ref, dir string) (string, error) {
 			}
 		}
 	} else if _, err := git("-C", dir, "remote", "set-url", "origin", repoURL); err != nil {
+		return "", err
+	}
+	// Set on every run, so a checkout made by an older version picks up
+	// folders added since.
+	if _, err := git("-C", dir, "sparse-checkout", "set", "--cone", RolesPath, LocalePath, XenosPath); err != nil {
 		return "", err
 	}
 	if _, err := git("-C", dir, "fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", ref); err != nil {
@@ -105,7 +121,11 @@ func Load(dir string) (*Data, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := loadJobs(filepath.Join(dir, filepath.FromSlash(RolesPath)), names, d); err != nil {
+	tiers, err := xenoTiers(filepath.Join(dir, filepath.FromSlash(XenosPath)), d)
+	if err != nil {
+		return nil, err
+	}
+	if err := loadJobs(filepath.Join(dir, filepath.FromSlash(RolesPath)), names, tiers, d); err != nil {
 		return nil, err
 	}
 	d.Outcomes = outcomes(names)
@@ -154,27 +174,37 @@ func loadLocale(root string, d *Data) (map[string]string, error) {
 }
 
 type prototype struct {
-	Type   string `yaml:"type"`
-	ID     string `yaml:"id"`
-	Name   string `yaml:"name"`
-	Parent any    `yaml:"parent"` // a string or a list of strings
+	Type      string   `yaml:"type"`
+	ID        string   `yaml:"id"`
+	Name      string   `yaml:"name"`
+	Parent    any      `yaml:"parent"`               // a string or a list of strings
+	Authority *int     `yaml:"marineAuthorityLevel"` // jobs
+	Roles     []string `yaml:"roles"`                // departments
+	// entities
+	Components []struct {
+		Type string `yaml:"type"`
+		Role string `yaml:"role"`
+		Tier *int   `yaml:"tier"`
+	} `yaml:"components"`
 }
 
-// sideOfFolder maps a folder under Roles/ to a faction. More specific
-// prefixes come first.
-var sideOfFolder = []struct{ prefix, side string }{
-	{"Xeno", "xeno"},
-	{"Jobs/Marine", "marine"},
-	{"Jobs/Survivor", "survivor"},
-	{"Jobs", "other"}, // corporate, press, event factions, PvE scenarios
-}
-
-func loadJobs(root string, names map[string]string, d *Data) error {
-	type raw struct {
-		name, parent, side string
+func firstParent(v any) string {
+	switch v := v.(type) {
+	case string:
+		return v
+	case []any:
+		if len(v) > 0 {
+			s, _ := v[0].(string)
+			return s
+		}
 	}
-	all := map[string]raw{}
-	err := filepath.WalkDir(root, func(path string, e fs.DirEntry, err error) error {
+	return ""
+}
+
+// readPrototypes parses every .yml file under root, passing each prototype
+// and its folder (relative to root, with forward slashes) to visit.
+func readPrototypes(root string, d *Data, visit func(p prototype, folder string)) error {
+	return filepath.WalkDir(root, func(path string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -192,40 +222,110 @@ func loadJobs(root string, names map[string]string, d *Data) error {
 			return nil
 		}
 		rel, _ := filepath.Rel(root, filepath.Dir(path))
-		rel = filepath.ToSlash(rel)
-		side := ""
-		for _, s := range sideOfFolder {
-			if rel == s.prefix || strings.HasPrefix(rel, s.prefix+"/") {
-				side = s.side
-				break
-			}
-		}
 		for _, p := range protos {
-			if p.Type != "job" || p.ID == "" {
-				continue
-			}
-			parent := ""
-			switch v := p.Parent.(type) {
-			case string:
-				parent = v
-			case []any:
-				if len(v) > 0 {
-					parent, _ = v[0].(string)
-				}
-			}
-			all[p.ID] = raw{name: p.Name, parent: parent, side: side}
+			visit(p, filepath.ToSlash(rel))
 		}
 		return nil
+	})
+}
+
+// xenoTiers maps a xeno job ID to its evolution tier. The tier sits on the
+// caste's base entity and the job ID on the playable one that inherits it.
+// A missing folder (an older checkout) yields no tiers, not an error.
+func xenoTiers(root string, d *Data) (map[string]int, error) {
+	type ent struct {
+		parent, role string
+		tier         *int
+	}
+	all := map[string]ent{}
+	err := readPrototypes(root, d, func(p prototype, _ string) {
+		if p.Type != "entity" || p.ID == "" {
+			return
+		}
+		e := ent{parent: firstParent(p.Parent)}
+		for _, c := range p.Components {
+			if c.Type == "Xeno" {
+				e.role, e.tier = c.Role, c.Tier
+			}
+		}
+		all[p.ID] = e
+	})
+	if errors.Is(err, fs.ErrNotExist) {
+		return map[string]int{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("gamedata: reading xeno entities: %w", err)
+	}
+	out := map[string]int{}
+	for _, e := range all {
+		if e.role == "" {
+			continue
+		}
+		tier, cur := e.tier, e
+		for hops := 0; tier == nil && cur.parent != "" && hops < 16; hops++ {
+			next, ok := all[cur.parent]
+			if !ok {
+				break
+			}
+			cur, tier = next, next.tier
+		}
+		if tier != nil {
+			out[e.role] = *tier
+		}
+	}
+	return out, nil
+}
+
+// sideOfFolder maps a folder under Roles/ to a faction. More specific
+// prefixes come first.
+var sideOfFolder = []struct{ prefix, side string }{
+	{"Xeno", "xeno"},
+	{"Jobs/Marine", "marine"},
+	{"Jobs/Survivor", "survivor"},
+	{"Jobs", "other"}, // corporate, press, event factions, PvE scenarios
+}
+
+func loadJobs(root string, names map[string]string, tiers map[string]int, d *Data) error {
+	type raw struct {
+		name, parent, side string
+		authority          *int
+	}
+	all := map[string]raw{}
+	// A job can sit in several departments (the chief medical officer is in
+	// Command and Medbay). The more specific one is kept: any over Command.
+	dept := map[string]string{}
+	err := readPrototypes(root, d, func(p prototype, folder string) {
+		switch {
+		case p.Type == "department":
+			name := names[p.Name]
+			if name == "" {
+				return
+			}
+			for _, job := range p.Roles {
+				if cur, ok := dept[job]; !ok || cur == commandDepartment {
+					dept[job] = name
+				}
+			}
+		case p.Type == "job" && p.ID != "":
+			side := ""
+			for _, s := range sideOfFolder {
+				if folder == s.prefix || strings.HasPrefix(folder, s.prefix+"/") {
+					side = s.side
+					break
+				}
+			}
+			all[p.ID] = raw{name: p.Name, parent: firstParent(p.Parent), side: side, authority: p.Authority}
+		}
 	})
 	if err != nil {
 		return fmt.Errorf("gamedata: reading roles: %w", err)
 	}
 
 	for id, r := range all {
-		// A job without its own name or folder-derived side takes its
-		// parent's (weapon variants of one role, for example).
-		nameKey, side := r.name, r.side
-		for p, hops := r.parent, 0; (nameKey == "" || side == "") && p != "" && hops < 16; hops++ {
+		// A job without its own name, side or authority takes its parent's
+		// (weapon variants of one role, for example).
+		nameKey, side, authority := r.name, r.side, r.authority
+		for p, hops := r.parent, 0; (nameKey == "" || side == "" || authority == nil) && p != "" && hops < 16; hops++ {
 			pr, ok := all[p]
 			if !ok {
 				break
@@ -236,6 +336,9 @@ func loadJobs(root string, names map[string]string, d *Data) error {
 			if side == "" {
 				side = pr.side
 			}
+			if authority == nil {
+				authority = pr.authority
+			}
 			p = pr.parent
 		}
 		if side == "" {
@@ -245,11 +348,28 @@ func loadJobs(root string, names map[string]string, d *Data) error {
 		if name == "" {
 			continue // abstract base, or a job with no display name
 		}
-		d.Jobs = append(d.Jobs, Job{ID: id, Name: name, Side: side})
+		j := Job{ID: id, Name: name, Side: side, Department: dept[id], Tier: -1}
+		if authority != nil {
+			j.Authority = *authority
+		}
+		if side == "xeno" {
+			j.Department = "" // the single "Xenonid" department says nothing
+			if t, ok := tiers[id]; ok {
+				j.Tier = t
+			}
+			if leaderJobs[id] {
+				j.Tier = TierLeader
+			}
+		}
+		d.Jobs = append(d.Jobs, j)
 	}
 	sort.Slice(d.Jobs, func(i, j int) bool { return d.Jobs[i].ID < d.Jobs[j].ID })
 	return nil
 }
+
+// commandDepartment is the display name of the department that also lists
+// the heads of the others.
+const commandDepartment = "Command"
 
 var (
 	outcomeKey = regexp.MustCompile(`^(?:cm|rmc)-distress-signal-(majormarinevictory|minormarinevictory|majorxenovictory|minorxenovictory|alldied|selfdestruct|none)(?:-timeout)?$`)

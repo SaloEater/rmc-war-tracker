@@ -1,0 +1,18 @@
+- type: entity
+  abstract: true
+  parent: [ Base, Other ]
+  id: RMCXenoRavagerBase
+  components:
+  - type: Sprite
+    sprite: x.rsi
+  - type: Xeno
+    tier: 3
+    actionIds:
+    - ActionXenoRest
+
+- type: entity
+  parent: RMCXenoRavagerBase
+  id: CMXenoRavager
+  components:
+  - type: Xeno
+    role: CMXenoRavager
