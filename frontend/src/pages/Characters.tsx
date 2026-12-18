@@ -25,7 +25,7 @@ export function Characters() {
     <>
       <div className="page-head">
         <h1>Characters</h1>
-        <p className="muted">Look up a marine or a xeno by the start of their name.</p>
+        <p className="muted">Look up a marine by the start of their name, or a xeno by its tag (the letters in brackets, such as SE).</p>
       </div>
       <form className="search" role="search" onSubmit={(e) => e.preventDefault()}>
         <label htmlFor="char-q" className="sr-only">

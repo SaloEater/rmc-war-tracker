@@ -75,6 +75,8 @@ export interface CharacterRound extends RoundSummary {
   job: string;
   /** Display name from the game files; absent for jobs the game repo does not list. */
   jobName?: string;
+  /** The name the character carried in that round; differs per round for xenos. */
+  name: string;
   side: Side;
   won: boolean | null;
 }
@@ -82,6 +84,8 @@ export interface CharacterRound extends RoundSummary {
 export interface CharacterDetail {
   id: number;
   name: string;
+  /** True for a xeno tag: `name` is a label like "SE-###-V" covering every round with that tag. */
+  xeno: boolean;
   rounds: CharacterRound[];
   awards: Award[];
   timesOnMemorial: number;

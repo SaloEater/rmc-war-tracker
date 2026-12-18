@@ -349,3 +349,77 @@ func TestGameDataLookups(t *testing.T) {
 		t.Errorf("a job missing from the lookup should fall back: %+v", e)
 	}
 }
+
+func TestXenoRoundsMergeByTag(t *testing.T) {
+	st, srv, _ := setup(t)
+	ctx := context.Background()
+	seed(t, st)
+
+	// A second round: the same player's ravager has a new number and rank,
+	// and the queen player returns as a numbered caste with the tag split.
+	final, err := os.ReadFile("../replay/testdata/final.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := strings.NewReplacer(
+		"roundId: 4242", "roundId: 4243",
+		"Ravager (ZYZ-315)", "Elder Ravager (ZYZ-777)",
+		"Apex Queen (ARG)", "Young Drone (AR-12-G)",
+		"- CMXenoQueen", "- CMXenoDrone",
+	).Replace(string(final))
+	if second == string(final) {
+		t.Fatal("fixture changed: nothing was replaced")
+	}
+	id, err := st.SaveRaw(ctx, store.RawReplay{
+		URL: "https://example.test/replays/alamo/2026/12/17/2026_12_17-01_00-round_4243.zip", Server: "alamo",
+		RoundID: 4243, FileStartedAt: time.Date(2026, 12, 17, 1, 0, 0, 0, time.UTC), FinalYAML: second, ArchiveSize: 1000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ { // twice: processing must stay idempotent
+		if err := st.Process(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var hits struct{ Characters []store.CharacterHit }
+	get(t, srv.URL+"/api/characters?q=ZYZ", 200, &hits)
+	if len(hits.Characters) != 1 || hits.Characters[0].Name != "ZYZ-###" || hits.Characters[0].Rounds != 2 {
+		t.Fatalf("ravager search = %+v", hits.Characters)
+	}
+	var c store.CharacterDetail
+	get(t, srv.URL+"/api/characters/"+itoa(hits.Characters[0].ID), 200, &c)
+	if !c.Xeno || len(c.Rounds) != 2 || c.Rounds[0].Name != "Elder Ravager (ZYZ-777)" || c.Rounds[1].Name != "Ravager (ZYZ-315)" {
+		t.Errorf("ravager page = %+v", c)
+	}
+	// Each round's jelly names the xeno as it was called in that round.
+	if len(c.Awards) != 2 {
+		t.Errorf("jellies from both rounds should be matched: %+v", c.Awards)
+	}
+
+	// The queen round "(ARG)" and the numbered round "(AR-12-G)" are one xeno,
+	// labelled with the split form.
+	get(t, srv.URL+"/api/characters?q=AR", 200, &hits)
+	if len(hits.Characters) != 1 || hits.Characters[0].Name != "AR-###-G" || hits.Characters[0].Rounds != 2 {
+		t.Errorf("queen search = %+v", hits.Characters)
+	}
+
+	// Rosters keep the name of that round and link to the merged character.
+	var detail store.RoundDetail
+	get(t, srv.URL+"/api/rounds/alamo/4243", 200, &detail)
+	found := false
+	for _, e := range detail.Roster {
+		if e.Name == "Elder Ravager (ZYZ-777)" && e.CharacterID == c.ID {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("roster = %+v", detail.Roster)
+	}
+
+	// Regrouping leaves nothing behind.
+	if n, err := st.PruneCharacters(ctx); err != nil || n != 0 {
+		t.Errorf("prune = %d, %v", n, err)
+	}
+}

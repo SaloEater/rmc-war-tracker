@@ -229,11 +229,44 @@ var minorJobs = map[string]bool{
 	"CMXenoLarva":       true,
 }
 
+// XenoTag is the stable part of a xeno's name. The game builds the name as
+// "{rank} {caste} ({prefix}-{number}-{postfix})": rank and caste change as
+// the xeno grows, the number is drawn anew every round, and only the prefix
+// and postfix are chosen by the player. Queens and kings carry no number and
+// are named "({prefix}{postfix})", so the two parts cannot be told apart
+// there; Key is therefore the two joined together.
+// Source: Content.Shared/_RMC14/Xenonids/Name/SharedXenoNameSystem.cs
+type XenoTag struct {
+	Key   string // prefix and postfix joined, e.g. "SEV"
+	Label string // "SE-###-V" when the split is known, otherwise the key
+}
+
+var (
+	xenoNumbered = regexp.MustCompile(`\(([A-Z0-9]{1,3})-[0-9]{1,4}(?:-([A-Z0-9]{1,2}))?\)$`)
+	xenoBare     = regexp.MustCompile(`\(([A-Z0-9]{1,5})\)$`)
+)
+
+// ParseXenoTag extracts the tag from a xeno's in-round name.
+func ParseXenoTag(icName string) (XenoTag, bool) {
+	if m := xenoNumbered.FindStringSubmatch(icName); m != nil {
+		label := m[1] + "-###"
+		if m[2] != "" {
+			label += "-" + m[2]
+		}
+		return XenoTag{Key: m[1] + m[2], Label: label}, true
+	}
+	if m := xenoBare.FindStringSubmatch(icName); m != nil {
+		return XenoTag{Key: m[1], Label: m[1]}, true
+	}
+	return XenoTag{}, false
+}
+
 // Participation is one character's part in a round.
 type Participation struct {
 	AccountGUID string
 	Username    string
 	ICName      string
+	Xeno        *XenoTag // set for xenos whose name carries a tag; identifies them across rounds
 	Jobs        []string // as recorded: current job first, then history; consecutive duplicates removed
 	FinalJob    string
 	Side        Side
@@ -291,13 +324,21 @@ func Derive(f *replay.Final, lk *Lookups) Round {
 			// Verified against in-character names on real data.
 			final = jobs[0]
 		}
+		side := SideOfJob(final, lk)
+		var tag *XenoTag
+		if side == SideXeno {
+			if t, ok := ParseXenoTag(p.ICName); ok {
+				tag = &t
+			}
+		}
 		r.Participations = append(r.Participations, Participation{
+			Xeno:        tag,
 			AccountGUID: p.GUID,
 			Username:    p.OOCName,
 			ICName:      p.ICName,
 			Jobs:        jobs,
 			FinalJob:    final,
-			Side:        SideOfJob(final, lk),
+			Side:        side,
 			Observer:    p.Observer,
 			Minor:       minorJobs[final],
 		})

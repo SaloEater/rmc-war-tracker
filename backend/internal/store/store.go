@@ -137,6 +137,13 @@ func (s *Store) SaveRaw(ctx context.Context, r RawReplay) (int64, error) {
 	return id, err
 }
 
+// PruneCharacters removes characters left without any round, which happens
+// when a rule change regroups them (for example xenos merged by tag).
+func (s *Store) PruneCharacters(ctx context.Context) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM characters c WHERE NOT EXISTS (SELECT 1 FROM participations p WHERE p.character_id = c.id)`)
+	return tag.RowsAffected(), err
+}
+
 // RawIDs lists every stored raw replay, oldest first.
 func (s *Store) RawIDs(ctx context.Context) ([]int64, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id FROM raw_replays ORDER BY file_started_at, id`)
@@ -234,16 +241,27 @@ func (s *Store) Process(ctx context.Context, rawID int64) error {
 			return err
 		}
 		var charID int64
-		if err := tx.QueryRow(ctx, `
-			INSERT INTO characters (account_guid, ic_name) VALUES ($1, $2)
-			ON CONFLICT (account_guid, ic_name) DO UPDATE SET ic_name = EXCLUDED.ic_name
-			RETURNING id`, p.AccountGUID, p.ICName).Scan(&charID); err != nil {
+		if p.Xeno != nil {
+			// One character per xeno tag. The label prefers the split form
+			// ("SE-###-V") over the run-together one a queen round gives.
+			err = tx.QueryRow(ctx, `
+				INSERT INTO characters (account_guid, ic_name, xeno_key) VALUES ($1, $2, $3)
+				ON CONFLICT (account_guid, xeno_key) WHERE xeno_key IS NOT NULL DO UPDATE SET ic_name =
+					CASE WHEN position('#' in EXCLUDED.ic_name) > 0 THEN EXCLUDED.ic_name ELSE characters.ic_name END
+				RETURNING id`, p.AccountGUID, p.Xeno.Label, p.Xeno.Key).Scan(&charID)
+		} else {
+			err = tx.QueryRow(ctx, `
+				INSERT INTO characters (account_guid, ic_name) VALUES ($1, $2)
+				ON CONFLICT (account_guid, ic_name) WHERE xeno_key IS NULL DO UPDATE SET ic_name = EXCLUDED.ic_name
+				RETURNING id`, p.AccountGUID, p.ICName).Scan(&charID)
+		}
+		if err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO participations (raw_id, character_id, jobs, final_job, side, observer, minor)
-			VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-			rawID, charID, p.Jobs, p.FinalJob, string(p.Side), p.Observer, p.Minor); err != nil {
+			INSERT INTO participations (raw_id, character_id, ic_name, jobs, final_job, side, observer, minor)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+			rawID, charID, p.ICName, p.Jobs, p.FinalJob, string(p.Side), p.Observer, p.Minor); err != nil {
 			return err
 		}
 	}

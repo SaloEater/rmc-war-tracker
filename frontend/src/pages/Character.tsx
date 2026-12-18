@@ -31,6 +31,11 @@ export function Character() {
       </p>
       <section className={`dossier dossier-${side}`}>
         <h1>{c.name}</h1>
+        {c.xeno && (
+          <p className="muted">
+            Xeno tag. Every round this player's xeno carried it; the number in the name changes each round.
+          </p>
+        )}
         <dl className="facts">
           <div>
             <dt>Rounds</dt>
@@ -91,9 +96,9 @@ export function Character() {
         <div className="section-head">
           <h2>Rounds</h2>
         </div>
-        <RoundTable extraHead={<th>Role</th>}>
+        <RoundTable extraHead={c.xeno ? <th>Played as</th> : <th>Role</th>}>
           {c.rounds.map((r) => (
-            <RoundRow key={`${r.server}-${r.roundId}`} round={r} extra={<td>{jobName(r.job, r.jobName)}</td>} />
+            <RoundRow key={`${r.server}-${r.roundId}`} round={r} extra={<td>{c.xeno ? r.name : jobName(r.job, r.jobName)}</td>} />
           ))}
         </RoundTable>
       </section>

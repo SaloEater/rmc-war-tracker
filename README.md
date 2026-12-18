@@ -122,6 +122,10 @@ To try the profile page before the site is registered, start the server with `-d
 ./wartracker serve -addr 127.0.0.1:8080 -dev-login -static ../frontend/dist
 ```
 
+### Xeno characters
+
+A xeno's name changes every round: `Elder Drone (SE-421-V)` one round, `Young Runner (SE-785-V)` the next. Only the letters are chosen by the player; the game picks the number, and rank and caste change as the xeno grows. The site therefore groups a player's xeno rounds by tag and shows one character such as `SE-###-V`. Queens and kings carry no number and their letters run together (`TIBS` for `TI-###-BS`), so they join the same character. Rosters still show the name of that round.
+
 ## API
 
 The public endpoints are `GET` and return JSON.

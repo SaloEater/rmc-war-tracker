@@ -136,10 +136,10 @@ func (s *Store) GetRound(ctx context.Context, server string, roundID int) (*Roun
 	}
 
 	rows, err := s.pool.Query(ctx, `
-		SELECT c.id, c.ic_name, p.final_job, COALESCE(j.name, ''), p.jobs, p.side, p.minor, a.hidden
+		SELECT c.id, COALESCE(NULLIF(p.ic_name, ''), c.ic_name), p.final_job, COALESCE(j.name, ''), p.jobs, p.side, p.minor, a.hidden
 		FROM participations p JOIN characters c ON c.id = p.character_id JOIN accounts a ON a.guid = c.account_guid
 			LEFT JOIN job_lookup j ON j.job_id = p.final_job
-		WHERE p.raw_id = $1 ORDER BY p.side, p.minor, p.final_job, c.ic_name`, rawID)
+		WHERE p.raw_id = $1 ORDER BY p.side, p.minor, p.final_job, 2`, rawID)
 	if err != nil {
 		return nil, err
 	}
@@ -224,9 +224,9 @@ func (s *Store) hiddenNames(ctx context.Context, rawIDs []int64) (map[int64][]st
 		return out, nil
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT DISTINCT p.raw_id, c.ic_name
+		SELECT DISTINCT p.raw_id, COALESCE(NULLIF(p.ic_name, ''), c.ic_name)
 		FROM participations p JOIN characters c ON c.id = p.character_id JOIN accounts a ON a.guid = c.account_guid
-		WHERE a.hidden AND p.raw_id = ANY($1) AND c.ic_name <> ''`, rawIDs)
+		WHERE a.hidden AND p.raw_id = ANY($1) AND COALESCE(NULLIF(p.ic_name, ''), c.ic_name) <> ''`, rawIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -244,6 +244,10 @@ func (s *Store) hiddenNames(ctx context.Context, rawIDs []int64) (map[int64][]st
 func maskName(s string, hidden []string) string {
 	for _, n := range hidden {
 		if s == n || strings.HasSuffix(s, " "+n) {
+			return HiddenName
+		}
+		// A xeno's rank changes within a round; its bracketed tag does not.
+		if i := strings.LastIndex(n, " ("); i >= 0 && strings.HasSuffix(n, ")") && strings.HasSuffix(s, n[i:]) {
 			return HiddenName
 		}
 	}
@@ -326,10 +330,10 @@ func (s *Store) SearchCharacters(ctx context.Context, q string, limit int) ([]Ch
 	}
 	q = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(q))
 	rows, err := s.pool.Query(ctx, `
-		SELECT c.id, c.ic_name, count(*)::int
+		SELECT c.id, c.ic_name, count(DISTINCT p.raw_id)::int
 		FROM characters c JOIN accounts a ON a.guid = c.account_guid JOIN participations p ON p.character_id = c.id
 		WHERE lower(c.ic_name) LIKE $1 || '%' AND NOT a.hidden AND NOT p.minor
-		GROUP BY c.id ORDER BY count(*) DESC, c.ic_name LIMIT $2`, q, limit)
+		GROUP BY c.id ORDER BY 3 DESC, c.ic_name LIMIT $2`, q, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -345,6 +349,7 @@ type CharacterRound struct {
 	RoundSummary
 	Job     string `json:"job"`
 	JobName string `json:"jobName,omitempty"`
+	Name    string `json:"name"` // the name carried in that round
 	Side    string `json:"side"`
 	Won     *bool  `json:"won"` // nil for draws, unclassified rounds and non-combatant sides
 }
@@ -353,6 +358,7 @@ type CharacterRound struct {
 type CharacterDetail struct {
 	ID          int64            `json:"id"`
 	Name        string           `json:"name"`
+	Xeno        bool             `json:"xeno"` // a xeno tag: name is a label like "SE-###-V"
 	Rounds      []CharacterRound `json:"rounds"`
 	Awards      []AwardEntry     `json:"awards"`
 	TimesOnWall int              `json:"timesOnMemorial"`
@@ -362,8 +368,8 @@ type CharacterDetail struct {
 func (s *Store) GetCharacter(ctx context.Context, id int64) (*CharacterDetail, error) {
 	d := CharacterDetail{ID: id}
 	var hidden bool
-	err := s.pool.QueryRow(ctx, `SELECT c.ic_name, a.hidden FROM characters c JOIN accounts a ON a.guid = c.account_guid WHERE c.id = $1`, id).
-		Scan(&d.Name, &hidden)
+	err := s.pool.QueryRow(ctx, `SELECT c.ic_name, c.xeno_key IS NOT NULL, a.hidden FROM characters c JOIN accounts a ON a.guid = c.account_guid WHERE c.id = $1`, id).
+		Scan(&d.Name, &d.Xeno, &hidden)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && hidden) {
 		return nil, ErrNotFound
 	}
@@ -372,10 +378,16 @@ func (s *Store) GetCharacter(ctx context.Context, id int64) (*CharacterDetail, e
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT r.server, r.round_id, r.started_at, r.duration_seconds, r.ship, r.planet, r.outcome, r.winner,
-			r.marine_players, r.xeno_players, p.final_job, COALESCE(j.name, ''), p.side
-		FROM participations p JOIN rounds r ON r.raw_id = p.raw_id
+			r.marine_players, r.xeno_players, p.final_job, COALESCE(j.name, ''), COALESCE(NULLIF(p.ic_name, ''), $2), p.side
+		FROM (
+			-- A xeno that dies and returns in the same round gets a new
+			-- number and a second entry; the page lists the round once,
+			-- preferring the body the player ended the round alive in.
+			SELECT DISTINCT ON (raw_id) * FROM participations
+			WHERE character_id = $1 AND NOT minor ORDER BY raw_id, observer, id
+		) p JOIN rounds r ON r.raw_id = p.raw_id
 			LEFT JOIN job_lookup j ON j.job_id = p.final_job
-		WHERE p.character_id = $1 ORDER BY r.started_at DESC LIMIT 500`, id)
+		ORDER BY r.started_at DESC LIMIT 500`, id, d.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -383,7 +395,7 @@ func (s *Store) GetCharacter(ctx context.Context, id int64) (*CharacterDetail, e
 	d.Rounds = []CharacterRound{}
 	for rows.Next() {
 		var cr CharacterRound
-		if err := scanRound(rows, &cr.RoundSummary, &cr.Job, &cr.JobName, &cr.Side); err != nil {
+		if err := scanRound(rows, &cr.RoundSummary, &cr.Job, &cr.JobName, &cr.Name, &cr.Side); err != nil {
 			return nil, err
 		}
 		if (cr.Winner == "marine" || cr.Winner == "xeno") && (cr.Side == "marine" || cr.Side == "xeno") {
@@ -395,15 +407,22 @@ func (s *Store) GetCharacter(ctx context.Context, id int64) (*CharacterDetail, e
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	// Awards and memorial entries reference characters by name only, so they
-	// are matched by name within the rounds this character played. Award
-	// lines put the rank in front ("Captain David Diggle"), hence the suffix
-	// match.
-	const inRounds = ` AND raw_id IN (SELECT raw_id FROM participations WHERE character_id = $2)`
-	if d.Awards, err = s.awards(ctx, `WHERE (receiver = $1 OR right(receiver, length($1) + 1) = ' ' || $1)`+inRounds+` ORDER BY id DESC`, d.Name, id); err != nil {
+	// Awards and memorial entries hold names as plain text, so they are
+	// matched against the name this character carried in the same round.
+	// Award lines put the rank in front ("Captain David Diggle"), hence the
+	// suffix match.
+	named := func(col string) string {
+		return ` EXISTS (SELECT 1 FROM participations p WHERE p.character_id = $1 AND NOT p.minor AND p.raw_id = t.raw_id
+			AND (` + col + ` = COALESCE(NULLIF(p.ic_name, ''), $2)
+				OR right(` + col + `, length(COALESCE(NULLIF(p.ic_name, ''), $2)) + 1) = ' ' || COALESCE(NULLIF(p.ic_name, ''), $2)
+				-- A xeno may have grown since the award ("Young" then, "Elder"
+				-- at round end); the bracketed tag and number stay the same.
+				OR substring(` + col + ` from '\([^()]*\)$') = substring(p.ic_name from '\([^()]*\)$')))`
+	}
+	if d.Awards, err = s.awards(ctx, `t WHERE`+named("t.receiver")+` ORDER BY t.id DESC`, id, d.Name); err != nil {
 		return nil, err
 	}
-	err = s.pool.QueryRow(ctx, `SELECT count(*) FROM memorial_entries WHERE (name = $1 OR right(name, length($1) + 1) = ' ' || $1)`+inRounds, d.Name, id).Scan(&d.TimesOnWall)
+	err = s.pool.QueryRow(ctx, `SELECT count(*) FROM memorial_entries t WHERE`+named("t.name"), id, d.Name).Scan(&d.TimesOnWall)
 	return &d, err
 }
 

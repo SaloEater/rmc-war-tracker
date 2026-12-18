@@ -163,7 +163,11 @@ func run(ctx context.Context, log *slog.Logger, cmd string, args []string) error
 				log.Warn("reprocess failed", "raw_id", id, "err", err)
 			}
 		}
-		log.Info("reprocess finished", "replays", len(ids), "failed", failed)
+		pruned, err := st.PruneCharacters(ctx)
+		if err != nil {
+			return err
+		}
+		log.Info("reprocess finished", "replays", len(ids), "failed", failed, "characters_removed", pruned)
 		return nil
 	}
 

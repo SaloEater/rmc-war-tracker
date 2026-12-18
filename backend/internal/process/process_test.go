@@ -166,3 +166,35 @@ func TestLookupsTakePrecedence(t *testing.T) {
 		t.Errorf("built-in fragments should still apply: %s %s", o, w)
 	}
 }
+
+func TestParseXenoTag(t *testing.T) {
+	cases := []struct{ name, key, label string }{
+		{"Elder Drone (SE-421-V)", "SEV", "SE-###-V"},
+		{"Young Defender (OA-493)", "OA", "OA-###"},
+		{"Ravager (ZYZ-315)", "ZYZ", "ZYZ-###"},
+		{"Veteran Child (DA-110-VE)", "DAVE", "DA-###-VE"},
+		{"Young Warrior (KI-509-W1)", "KIW1", "KI-###-W1"}, // postfixes may hold a digit
+		{"Young Warrior (Q-674)", "Q", "Q-###"},
+		{"Ancient Lurker (XR-2)", "XR", "XR-###"},
+		{"Apex Queen (TIBS)", "TIBS", "TIBS"}, // no number: prefix and postfix run together
+		{"King (XX)", "XX", "XX"},
+		{"Prime Grinch (EKAJ)", "EKAJ", "EKAJ"},
+	}
+	for _, c := range cases {
+		tag, ok := ParseXenoTag(c.name)
+		if !ok || tag.Key != c.key || tag.Label != c.label {
+			t.Errorf("%q = %+v %v, want %s / %s", c.name, tag, ok, c.key, c.label)
+		}
+	}
+	// A queen and a numbered caste of the same player share one key.
+	q, _ := ParseXenoTag("Ancient Queen (TIBS)")
+	n, _ := ParseXenoTag("Young Despoiler (TI-1-BS)")
+	if q.Key != n.Key {
+		t.Errorf("queen key %q != numbered key %q", q.Key, n.Key)
+	}
+	for _, name := range []string{"Jane Holloway", "David 'Dig' Diggle", "Queen", "Odd (lower-12)", ""} {
+		if _, ok := ParseXenoTag(name); ok {
+			t.Errorf("%q should not parse as a xeno tag", name)
+		}
+	}
+}

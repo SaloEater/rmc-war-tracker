@@ -93,11 +93,11 @@ func (s *Store) GetProfile(ctx context.Context, guid string) (*Profile, error) {
 	}
 	// Throwaway bodies (parasites, larvae) are left out, as in search.
 	rows, err := s.pool.Query(ctx, `
-		SELECT c.id, c.ic_name, count(*), max(r.started_at)
+		SELECT c.id, c.ic_name, count(DISTINCT p.raw_id), max(r.started_at)
 		FROM characters c JOIN participations p ON p.character_id = c.id AND NOT p.minor
 			JOIN rounds r ON r.raw_id = p.raw_id
 		WHERE c.account_guid = $1
-		GROUP BY c.id, c.ic_name ORDER BY count(*) DESC, c.ic_name LIMIT 200`, guid)
+		GROUP BY c.id, c.ic_name ORDER BY 3 DESC, c.ic_name LIMIT 200`, guid)
 	if err != nil {
 		return nil, err
 	}
