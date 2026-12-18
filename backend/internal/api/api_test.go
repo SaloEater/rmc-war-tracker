@@ -390,6 +390,7 @@ func TestXenoRoundsMergeByTag(t *testing.T) {
 	}
 	var c store.CharacterDetail
 	get(t, srv.URL+"/api/characters/"+itoa(hits.Characters[0].ID), 200, &c)
+	hits0 := hits.Characters[0].ID
 	if !c.Xeno || len(c.Rounds) != 2 || c.Rounds[0].Name != "Elder Ravager (ZYZ-777)" || c.Rounds[1].Name != "Ravager (ZYZ-315)" {
 		t.Errorf("ravager page = %+v", c)
 	}
@@ -424,6 +425,34 @@ func TestXenoRoundsMergeByTag(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("roster = %+v", detail.Roster)
+	}
+
+	// A xeno that returns within a round is listed once, with the other body attached.
+	third := strings.NewReplacer(
+		"roundId: 4242", "roundId: 4244",
+		"playerOOCName: dave", "playerOOCName: bob",
+		"playerICName: Tomas Reyes", "playerICName: Young Runner (ZYZ-901)",
+		"playerGuid: 44444444-4444-4444-4444-444444444444", "playerGuid: 22222222-2222-2222-2222-222222222222",
+		"- CMRifleman", "- CMXenoRunner",
+	).Replace(string(final))
+	id3, err := st.SaveRaw(ctx, store.RawReplay{
+		URL: "https://example.test/replays/alamo/2026/12/17/2026_12_17-05_00-round_4244.zip", Server: "alamo",
+		RoundID: 4244, FileStartedAt: time.Date(2026, 12, 17, 5, 0, 0, 0, time.UTC), FinalYAML: third, ArchiveSize: 1000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Process(ctx, id3); err != nil {
+		t.Fatal(err)
+	}
+	c = store.CharacterDetail{}
+	get(t, srv.URL+"/api/characters/"+itoa(hits0), 200, &c)
+	if len(c.Rounds) != 3 || c.Rounds[0].RoundID != 4244 || len(c.Rounds[0].Also) != 1 || len(c.Rounds[1].Also) != 0 {
+		t.Fatalf("rounds after a double entry = %+v", c.Rounds)
+	}
+	both := c.Rounds[0].Name + " | " + c.Rounds[0].Also[0].Name
+	if !strings.Contains(both, "Ravager (ZYZ-315)") || !strings.Contains(both, "Young Runner (ZYZ-901)") {
+		t.Errorf("entries of the double round = %s", both)
 	}
 
 	// Regrouping leaves nothing behind.

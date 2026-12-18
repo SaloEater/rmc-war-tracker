@@ -361,14 +361,24 @@ func (s *Store) SearchCharacters(ctx context.Context, q string, limit int) ([]Ch
 	return out, err
 }
 
+// OtherEntry is a further appearance of a character within one round.
+type OtherEntry struct {
+	Name    string `json:"name"`
+	Job     string `json:"job"`
+	JobName string `json:"jobName,omitempty"`
+}
+
 // CharacterRound is one round in a character's history.
 type CharacterRound struct {
 	RoundSummary
 	Job     string `json:"job"`
 	JobName string `json:"jobName,omitempty"`
 	Name    string `json:"name"` // the name carried in that round
-	Side    string `json:"side"`
-	Won     *bool  `json:"won"` // nil for draws, unclassified rounds and non-combatant sides
+	// Also lists the character's other bodies in the same round: a xeno that
+	// died and returned gets a new number and a second roster entry.
+	Also []OtherEntry `json:"also,omitempty"`
+	Side string       `json:"side"`
+	Won  *bool        `json:"won"` // nil for draws, unclassified rounds and non-combatant sides
 }
 
 // CharacterDetail is the character page.
@@ -424,6 +434,34 @@ func (s *Store) GetCharacter(ctx context.Context, id int64) (*CharacterDetail, e
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	// Entries beyond the one listed per round, in the same preference order.
+	extra, err := s.pool.Query(ctx, `
+		SELECT r.server, r.round_id, COALESCE(NULLIF(p.ic_name, ''), $2), p.final_job, COALESCE(j.name, '')
+		FROM (
+			SELECT *, row_number() OVER (PARTITION BY raw_id ORDER BY observer, id) AS rn
+			FROM participations WHERE character_id = $1 AND NOT minor
+		) p JOIN rounds r ON r.raw_id = p.raw_id LEFT JOIN job_lookup j ON j.job_id = p.final_job
+		WHERE p.rn > 1 ORDER BY p.id`, id, d.Name)
+	if err != nil {
+		return nil, err
+	}
+	type roundKey struct {
+		server string
+		id     int
+	}
+	also := map[roundKey][]OtherEntry{}
+	var k roundKey
+	var o OtherEntry
+	if _, err := pgx.ForEachRow(extra, []any{&k.server, &k.id, &o.Name, &o.Job, &o.JobName}, func() error {
+		also[k] = append(also[k], o)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	for i := range d.Rounds {
+		d.Rounds[i].Also = also[roundKey{d.Rounds[i].Server, d.Rounds[i].RoundID}]
+	}
+
 	// Awards and memorial entries hold names as plain text, so they are
 	// matched against the name this character carried in the same round.
 	// Award lines put the rank in front ("Captain David Diggle"), hence the

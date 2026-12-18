@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
 import { useApi } from "../useApi";
 import { jobName } from "../format";
+import type { CharacterRound } from "../api";
 import { Pending } from "../components/Notice";
 import { RoundRow, RoundTable } from "../components/RoundRow";
 import { SplitBar } from "../components/SplitBar";
@@ -17,9 +19,12 @@ export function Character() {
   const lost = c.rounds.filter((r) => r.won === false).length;
   const jobs = new Map<string, number>();
   const names = new Map<string, string | undefined>();
+  // Every body counts, including a second one in the same round.
   for (const r of c.rounds) {
-    jobs.set(r.job, (jobs.get(r.job) ?? 0) + 1);
-    names.set(r.job, r.jobName);
+    for (const e of [r, ...(r.also ?? [])]) {
+      jobs.set(e.job, (jobs.get(e.job) ?? 0) + 1);
+      names.set(e.job, e.jobName);
+    }
   }
   const topJobs = [...jobs.entries()].sort((a, b) => b[1] - a[1]);
   const side = c.rounds[0]?.side ?? "unknown";
@@ -101,10 +106,51 @@ export function Character() {
         </div>
         <RoundTable extraHead={c.xeno ? <th>Played as</th> : <th>Role</th>}>
           {c.rounds.map((r) => (
-            <RoundRow key={`${r.server}-${r.roundId}`} round={r} extra={<td>{c.xeno ? r.name : jobName(r.job, r.jobName)}</td>} />
+            <RoundRow key={`${r.server}-${r.roundId}`} round={r} extra={<PlayedAs round={r} xeno={c.xeno} />} />
           ))}
         </RoundTable>
       </section>
     </>
+  );
+}
+
+/** What the character was in a round. Further bodies in the same round sit behind a "+N" that opens on hover or focus. */
+function PlayedAs({ round: r, xeno }: { round: CharacterRound; xeno: boolean }) {
+  const label = (e: { name: string; job: string; jobName?: string }) => (xeno ? e.name : jobName(e.job, e.jobName));
+  const also = r.also ?? [];
+  // The table scrolls sideways on narrow screens, which would clip a popover
+  // placed inside it, so it is pinned to the viewport next to the button.
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+  const open = (el: HTMLElement) => {
+    const box = el.getBoundingClientRect();
+    setAt({ left: Math.max(8, Math.min(box.left, window.innerWidth - 260)), top: box.bottom + 6 });
+  };
+  const close = () => setAt(null);
+  return (
+    <td>
+      {label(r)}
+      {also.length > 0 && (
+        <span className="more-entries" onMouseEnter={(e) => open(e.currentTarget)} onMouseLeave={close}>
+          <button
+            type="button"
+            className="more-btn"
+            aria-label={`${also.length} more in this round: ${also.map(label).join(", ")}`}
+            onFocus={(e) => open(e.currentTarget)}
+            onBlur={close}
+            onKeyDown={(e) => e.key === "Escape" && close()}
+          >
+            +{also.length}
+          </button>
+          {at && (
+            <span className="more-pop" style={at} aria-hidden="true">
+              <span className="more-pop-title">Also in this round</span>
+              {also.map((e, i) => (
+                <span key={i}>{label(e)}</span>
+              ))}
+            </span>
+          )}
+        </span>
+      )}
+    </td>
   );
 }

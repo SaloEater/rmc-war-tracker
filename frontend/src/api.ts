@@ -83,6 +83,8 @@ export interface CharacterRound extends RoundSummary {
   jobName?: string;
   /** The name the character carried in that round; differs per round for xenos. */
   name: string;
+  /** Other bodies of the same character in that round (a xeno that died and returned). */
+  also?: { name: string; job: string; jobName?: string }[];
   side: Side;
   won: boolean | null;
 }

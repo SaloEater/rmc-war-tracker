@@ -994,6 +994,45 @@ input[type="search"],
   padding-bottom: 0.2rem;
   border-bottom: 1px solid var(--line);
 }
+.more-entries {
+  position: relative;
+  display: inline-block;
+  margin-left: 0.4rem;
+}
+.more-btn {
+  padding: 0 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: help;
+}
+.more-pop {
+  position: fixed;
+  z-index: 20;
+  max-width: 16rem;
+  padding: 0.5rem 0.7rem;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.4);
+}
+.more-pop > span {
+  display: block;
+  font-size: 0.875rem;
+}
+.more-pop-title {
+  color: var(--muted);
+  font-size: 0.75rem !important;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 0.2rem;
+}
+[data-theme="marine"] .more-btn {
+  border-radius: 0;
+}
 .roles-block {
   margin-top: 1rem;
 }
