@@ -44,6 +44,9 @@ export interface Award {
   name: string;
   citation: string;
   giver: string;
+  /** Character pages, when the name could be matched to the round's roster and is not hidden. */
+  receiverId?: number;
+  giverId?: number;
 }
 
 export interface RoundDetail extends RoundSummary {
@@ -53,7 +56,7 @@ export interface RoundDetail extends RoundSummary {
   replayUrl: string;
   roster: RosterEntry[];
   awards: Award[];
-  memorial: string[];
+  memorial: { name: string; characterId?: number }[];
 }
 
 export interface PlanetStats {

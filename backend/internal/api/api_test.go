@@ -144,6 +144,18 @@ func TestAPI(t *testing.T) {
 	if len(detail.Roster) != 6 || detail.Spectators != 1 || len(detail.Awards) != 2 || len(detail.Memorial) != 2 {
 		t.Fatalf("detail = %+v", detail)
 	}
+	// Names in awards and on the memorial link to character pages: with a
+	// rank in front ("Sergeant Jane Holloway"), as a xeno name, or plain.
+	// "Captain Ivo Marsh" and "Private Sam Whitlock" were not in the round.
+	for _, a := range detail.Awards {
+		wantGiver := a.Kind == "jelly"
+		if a.ReceiverID == 0 || (a.GiverID != 0) != wantGiver || a.GiverID == a.ReceiverID {
+			t.Errorf("award links = %+v", a)
+		}
+	}
+	if m := detail.Memorial; m[0].Name != "Tomas Reyes" || m[0].CharacterID == 0 || m[1].CharacterID != 0 {
+		t.Errorf("memorial links = %+v", m)
+	}
 	if !strings.HasPrefix(detail.ResultText, "With no prey left to hunt") {
 		t.Errorf("result text = %q", detail.ResultText)
 	}

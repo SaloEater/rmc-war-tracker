@@ -105,8 +105,10 @@ export function Round() {
               <h2>Memorial</h2>
               <p className="muted small">Marines whose dog tags were brought back to the ship.</p>
               <ul className="memorial">
-                {r.memorial.map((name, i) => (
-                  <li key={i}>{name}</li>
+                {r.memorial.map((m, i) => (
+                  <li key={i}>
+                    <PersonLink name={m.name} id={m.characterId} />
+                  </li>
                 ))}
               </ul>
             </section>
@@ -309,9 +311,17 @@ export function AwardItem({ award: a }: { award: Award }) {
     <li className={`award award-${a.kind}`}>
       <p className="award-name">{a.name}</p>
       <p className="award-to">
-        {a.receiver} <span className="muted">from {a.giver}</span>
+        <PersonLink name={a.receiver} id={a.receiverId} />{" "}
+        <span className="muted">
+          from <PersonLink name={a.giver} id={a.giverId} />
+        </span>
       </p>
       {a.citation && <blockquote>{a.citation}</blockquote>}
     </li>
   );
+}
+
+/** A name that links to its character page when one is known. */
+export function PersonLink({ name, id }: { name: string; id?: number }) {
+  return id ? <Link to={`/characters/${id}`}>{name}</Link> : <>{name}</>;
 }

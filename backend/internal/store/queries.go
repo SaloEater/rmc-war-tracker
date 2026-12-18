@@ -112,6 +112,16 @@ type AwardEntry struct {
 	Name     string `json:"name"`
 	Citation string `json:"citation"`
 	Giver    string `json:"giver"`
+	// Character pages of the two, when they can be matched to the roster
+	// of that round and the player is not hidden.
+	ReceiverID int64 `json:"receiverId,omitempty"`
+	GiverID    int64 `json:"giverId,omitempty"`
+}
+
+// NameRef is a name with a link to its character page where one is known.
+type NameRef struct {
+	Name        string `json:"name"`
+	CharacterID int64  `json:"characterId,omitempty"`
 }
 
 // RoundDetail is the full round page.
@@ -123,7 +133,7 @@ type RoundDetail struct {
 	ReplayURL  string        `json:"replayUrl"`
 	Roster     []RosterEntry `json:"roster"`
 	Awards     []AwardEntry  `json:"awards"`
-	Memorial   []string      `json:"memorial"`
+	Memorial   []NameRef     `json:"memorial"`
 }
 
 // HiddenName replaces the character name of players who opted out.
@@ -177,18 +187,37 @@ func (s *Store) GetRound(ctx context.Context, server string, roundID int) (*Roun
 	if err != nil {
 		return nil, err
 	}
-	if d.Memorial, err = pgx.CollectRows(mrows, pgx.RowTo[string]); err != nil {
-		return nil, err
-	}
-	if d.Memorial == nil {
-		d.Memorial = []string{}
-	}
-	hidden, err := s.hiddenNames(ctx, []int64{rawID})
+	names, err := pgx.CollectRows(mrows, pgx.RowTo[string])
 	if err != nil {
 		return nil, err
 	}
-	for i := range d.Memorial {
-		d.Memorial[i] = maskName(d.Memorial[i], hidden[rawID])
+	people, err := s.roundPeople(ctx, []int64{rawID})
+	if err != nil {
+		return nil, err
+	}
+	d.Memorial = []NameRef{}
+	var unknown []string
+	for _, n := range names {
+		name, id := resolveName(n, people[rawID])
+		d.Memorial = append(d.Memorial, NameRef{Name: name, CharacterID: id})
+		if id == 0 && name != HiddenName {
+			unknown = append(unknown, name)
+		}
+	}
+	// Someone who died and left before the end is on the memorial but not on
+	// the final roster. Link them when exactly one known character has the name.
+	elsewhere, err := s.uniqueByName(ctx, unknown)
+	if err != nil {
+		return nil, err
+	}
+	for i, m := range d.Memorial {
+		if p, ok := elsewhere[m.Name]; ok && m.CharacterID == 0 {
+			if p.hidden {
+				d.Memorial[i].Name = HiddenName
+			} else {
+				d.Memorial[i].CharacterID = p.id
+			}
+		}
 	}
 	return &d, nil
 }
@@ -210,59 +239,99 @@ func (s *Store) awards(ctx context.Context, cond string, args ...any) ([]AwardEn
 	}); err != nil {
 		return nil, err
 	}
-	hidden, err := s.hiddenNames(ctx, rawIDs)
+	people, err := s.roundPeople(ctx, rawIDs)
 	if err != nil {
 		return nil, err
 	}
 	for i := range out {
-		names := hidden[rawIDs[i]]
-		out[i].Receiver = maskName(out[i].Receiver, names)
-		out[i].Giver = maskName(out[i].Giver, names)
+		in := people[rawIDs[i]]
+		out[i].Receiver, out[i].ReceiverID = resolveName(out[i].Receiver, in)
+		out[i].Giver, out[i].GiverID = resolveName(out[i].Giver, in)
 		// Citations are free text and often address the receiver by name.
-		for _, n := range names {
-			out[i].Citation = strings.ReplaceAll(out[i].Citation, n, HiddenName)
+		for _, p := range in {
+			if p.hidden {
+				out[i].Citation = strings.ReplaceAll(out[i].Citation, p.name, HiddenName)
+			}
 		}
 	}
 	return out, nil
 }
 
-// hiddenNames returns, per round, the character names of players who opted
-// out. Awards and the memorial hold names as plain text, so they have to be
-// masked by name.
-func (s *Store) hiddenNames(ctx context.Context, rawIDs []int64) (map[int64][]string, error) {
-	out := map[int64][]string{}
+// person is one roster entry of a round, as needed to recognise a name
+// written in an award or on the memorial.
+type person struct {
+	name   string
+	id     int64
+	hidden bool
+}
+
+// roundPeople returns the roster names of the given rounds. Awards and the
+// memorial hold names as plain text, so they are linked and masked by name.
+func (s *Store) roundPeople(ctx context.Context, rawIDs []int64) (map[int64][]person, error) {
+	out := map[int64][]person{}
 	if len(rawIDs) == 0 {
 		return out, nil
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT DISTINCT p.raw_id, COALESCE(NULLIF(p.ic_name, ''), c.ic_name)
+		SELECT p.raw_id, COALESCE(NULLIF(p.ic_name, ''), c.ic_name), c.id, a.hidden
 		FROM participations p JOIN characters c ON c.id = p.character_id JOIN accounts a ON a.guid = c.account_guid
-		WHERE a.hidden AND p.raw_id = ANY($1) AND COALESCE(NULLIF(p.ic_name, ''), c.ic_name) <> ''`, rawIDs)
+		WHERE p.raw_id = ANY($1) AND COALESCE(NULLIF(p.ic_name, ''), c.ic_name) <> ''
+		ORDER BY a.hidden DESC, p.id`, rawIDs) // hidden first, so a shared name is masked rather than linked
 	if err != nil {
 		return nil, err
 	}
 	var rawID int64
-	var name string
-	_, err = pgx.ForEachRow(rows, []any{&rawID, &name}, func() error {
-		out[rawID] = append(out[rawID], name)
+	var p person
+	_, err = pgx.ForEachRow(rows, []any{&rawID, &p.name, &p.id, &p.hidden}, func() error {
+		out[rawID] = append(out[rawID], p)
 		return nil
 	})
 	return out, err
 }
 
-// maskName hides s if it names one of the hidden characters, with or without
-// a rank in front ("Captain David Diggle").
-func maskName(s string, hidden []string) string {
-	for _, n := range hidden {
-		if s == n || strings.HasSuffix(s, " "+n) {
-			return HiddenName
-		}
-		// A xeno's rank changes within a round; its bracketed tag does not.
-		if i := strings.LastIndex(n, " ("); i >= 0 && strings.HasSuffix(n, ")") && strings.HasSuffix(s, n[i:]) {
-			return HiddenName
-		}
+// uniqueByName returns, for each given name, the one non-xeno character that
+// carries it. Names shared by several characters are left out.
+func (s *Store) uniqueByName(ctx context.Context, names []string) (map[string]person, error) {
+	out := map[string]person{}
+	if len(names) == 0 {
+		return out, nil
 	}
-	return s
+	rows, err := s.pool.Query(ctx, `
+		SELECT c.ic_name, min(c.id), bool_or(a.hidden)
+		FROM characters c JOIN accounts a ON a.guid = c.account_guid
+		WHERE c.ic_name = ANY($1) AND c.xeno_key IS NULL
+		GROUP BY c.ic_name HAVING count(*) = 1`, names)
+	if err != nil {
+		return nil, err
+	}
+	var p person
+	_, err = pgx.ForEachRow(rows, []any{&p.name, &p.id, &p.hidden}, func() error {
+		out[p.name] = p
+		return nil
+	})
+	return out, err
+}
+
+// resolveName finds whom a written name refers to among a round's roster. It
+// returns the name to show (masked for hidden players) and the character to
+// link to, or 0. The written form may put a rank in front ("Captain David
+// Diggle"), and a xeno's rank word may have changed since ("Young" when
+// awarded, "Elder" at round end) while its bracketed tag stays the same.
+func resolveName(s string, people []person) (string, int64) {
+	for _, p := range people {
+		match := s == p.name || strings.HasSuffix(s, " "+p.name)
+		if i := strings.LastIndex(p.name, " ("); !match && i >= 0 && strings.HasSuffix(p.name, ")") {
+			match = strings.HasSuffix(s, p.name[i:])
+		}
+		if !match {
+			continue
+		}
+		if p.hidden {
+			return HiddenName, 0
+		}
+		return s, p.id
+	}
+	return s, 0
 }
 
 // PlanetStats is the win record for one planet.
