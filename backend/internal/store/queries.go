@@ -346,14 +346,15 @@ type PlanetStats struct {
 	LastPlayedAt       *time.Time `json:"lastPlayedAt"`
 }
 
-// Planets returns the record for every planet, most played first.
-func (s *Store) Planets(ctx context.Context) ([]PlanetStats, error) {
+// Planets returns the record for every planet, most played first, counting
+// rounds that started at or after since (the zero time counts all).
+func (s *Store) Planets(ctx context.Context, since time.Time) ([]PlanetStats, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT planet, count(*),
 			count(*) FILTER (WHERE winner = 'marine'), count(*) FILTER (WHERE winner = 'xeno'),
 			count(*) FILTER (WHERE winner = 'draw'), count(*) FILTER (WHERE winner = 'unknown'),
 			coalesce(avg(duration_seconds), 0)::int, max(started_at)
-		FROM rounds WHERE planet <> '' GROUP BY planet ORDER BY count(*) DESC, planet`)
+		FROM rounds WHERE planet <> '' AND started_at >= $1 GROUP BY planet ORDER BY count(*) DESC, planet`, since)
 	if err != nil {
 		return nil, err
 	}
@@ -373,8 +374,9 @@ type DailyStats struct {
 	Draws      int    `json:"draws"`
 }
 
-// Daily returns per-day tallies for the last n days that have rounds, oldest first.
-func (s *Store) Daily(ctx context.Context, days int) ([]DailyStats, error) {
+// Daily returns per-day tallies for the last n days that have rounds, oldest
+// first, counting rounds that started at or after since.
+func (s *Store) Daily(ctx context.Context, days int, since time.Time) ([]DailyStats, error) {
 	if days <= 0 || days > 3650 {
 		days = 30
 	}
@@ -383,8 +385,8 @@ func (s *Store) Daily(ctx context.Context, days int) ([]DailyStats, error) {
 			SELECT to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, count(*)::int,
 				count(*) FILTER (WHERE winner = 'marine')::int, count(*) FILTER (WHERE winner = 'xeno')::int,
 				count(*) FILTER (WHERE winner = 'draw')::int
-			FROM rounds GROUP BY 1 ORDER BY 1 DESC LIMIT $1
-		) d ORDER BY day`, days)
+			FROM rounds WHERE started_at >= $2 GROUP BY 1 ORDER BY 1 DESC LIMIT $1
+		) d ORDER BY day`, days, since)
 	if err != nil {
 		return nil, err
 	}

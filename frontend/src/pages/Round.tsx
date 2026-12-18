@@ -1,3 +1,4 @@
+import { PlanetLink } from "../components/PlanetLink";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { motion } from "motion/react";
@@ -43,7 +44,18 @@ export function Round() {
         <dl className="facts">
           <div>
             <dt>Planet</dt>
-            <dd>{r.planet ? <Link to={`/rounds?planet=${encodeURIComponent(r.planet)}`}>{r.planet}</Link> : "—"}</dd>
+            <dd>
+              {r.planet ? (
+                <>
+                  <PlanetLink planet={r.planet} />{" "}
+                  <Link to={`/rounds?planet=${encodeURIComponent(r.planet)}`} className="small">
+                    all rounds here
+                  </Link>
+                </>
+              ) : (
+                "—"
+              )}
+            </dd>
           </div>
           <div>
             <dt>Ship</dt>

@@ -21,7 +21,7 @@ export function Rounds() {
   const outcome = params.get("outcome") ?? "";
   const page = Math.max(1, Number(params.get("page")) || 1);
 
-  const planets = useApi((s) => api.planets(s), []);
+  const planets = useApi((s) => api.planets("total", s), []);
   const list = useApi(
     (s) => api.rounds({ planet, winner, outcome, limit: PAGE, offset: (page - 1) * PAGE }, s),
     [planet, winner, outcome, page],

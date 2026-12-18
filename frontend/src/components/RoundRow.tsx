@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import type { RoundSummary } from "../api";
+import { PlanetLink } from "./PlanetLink";
 import { dateTime, duration, outcomeLabel } from "../format";
 
 export function OutcomeTag({ winner, outcome }: { winner: string; outcome: string }) {
@@ -13,7 +14,7 @@ export function RoundRow({ round, extra }: { round: RoundSummary; extra?: React.
       <td className="num">
         <Link to={`/rounds/${round.server}/${round.roundId}`}>#{round.roundId}</Link>
       </td>
-      <td>{round.planet || "—"}</td>
+      <td>{round.planet ? <PlanetLink planet={round.planet} /> : "—"}</td>
       {extra}
       <td>
         <OutcomeTag winner={round.winner} outcome={round.outcome} />

@@ -59,6 +59,15 @@ export interface RoundDetail extends RoundSummary {
   memorial: { name: string; characterId?: number }[];
 }
 
+/** "current" counts rounds since the last siege ended; "total" counts all. */
+export type Scope = "current" | "total";
+
+export interface Campaign {
+  /** When the current period began; null when it covers every recorded round. */
+  since: string | null;
+  lastSiege: { planet: string; startedAt: string; endedAt: string; winner?: string } | null;
+}
+
 export interface PlanetStats {
   planet: string;
   rounds: number;
@@ -170,9 +179,11 @@ export interface RoundFilter {
 }
 
 export const api = {
-  planets: (s?: AbortSignal) => get<{ planets: PlanetStats[] }>("/api/planets", s).then((r) => r.planets),
-  daily: (days: number, s?: AbortSignal) =>
-    get<{ days: DailyStats[] }>(`/api/stats/daily?days=${days}`, s).then((r) => r.days),
+  campaign: (s?: AbortSignal) => get<Campaign>("/api/campaign", s),
+  planets: (scope: Scope, s?: AbortSignal) =>
+    get<{ planets: PlanetStats[] }>(`/api/planets?scope=${scope}`, s).then((r) => r.planets),
+  daily: (days: number, scope: Scope, s?: AbortSignal) =>
+    get<{ days: DailyStats[] }>(`/api/stats/daily?days=${days}&scope=${scope}`, s).then((r) => r.days),
   rounds: (f: RoundFilter, s?: AbortSignal) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== "") q.set(k, String(v));

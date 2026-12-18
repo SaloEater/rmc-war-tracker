@@ -35,8 +35,9 @@ function Shell() {
           </NavLink>
           <nav className="nav" aria-label="Main">
             <NavLink to="/" end>
-              Planets
+              Current war
             </NavLink>
+            <NavLink to="/all-time">All time</NavLink>
             <NavLink to="/rounds">Rounds</NavLink>
             <NavLink to="/characters">Characters</NavLink>
             {canLogIn && <NavLink to="/profile">{me.loggedIn ? "Profile" : "Log in"}</NavLink>}
@@ -69,7 +70,8 @@ function Shell() {
             transition={{ duration: 0.18 }}
           >
             <Routes location={location}>
-              <Route path="/" element={<Home />} />
+              <Route path="/" element={<Home scope="current" />} />
+              <Route path="/all-time" element={<Home scope="total" />} />
               <Route path="/rounds" element={<Rounds />} />
               <Route path="/rounds/:server/:roundId" element={<Round />} />
               <Route path="/characters" element={<Characters />} />

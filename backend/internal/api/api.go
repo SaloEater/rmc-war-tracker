@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"wartracker/internal/auth"
 	"wartracker/internal/store"
@@ -33,12 +34,16 @@ type Server struct {
 	PublicURL string
 	// DevLogin enables password-less login as any player. Never in production.
 	DevLogin bool
+	// CampaignStart is where the "current" period begins until a first
+	// siege has ended. Zero means from the first recorded round.
+	CampaignStart time.Time
 }
 
 // Handler returns the HTTP routes.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.health)
+	mux.HandleFunc("GET /api/campaign", s.campaign)
 	mux.HandleFunc("GET /api/planets", s.planets)
 	mux.HandleFunc("GET /api/rounds", s.rounds)
 	mux.HandleFunc("GET /api/rounds/{server}/{roundId}", s.round)
@@ -120,8 +125,55 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	s.write(w, http.StatusOK, t)
 }
 
+// current returns when the current period began and the siege that ended
+// before it, if any.
+func (s *Server) current(r *http.Request) (time.Time, *store.Siege, error) {
+	last, err := s.Store.LastSiege(r.Context())
+	if err != nil {
+		return time.Time{}, nil, err
+	}
+	if last != nil {
+		return last.EndedAt, last, nil
+	}
+	return s.CampaignStart, nil, nil
+}
+
+// since reads the scope parameter: "current" (the default) counts from the
+// end of the last siege, "total" counts everything.
+func (s *Server) since(w http.ResponseWriter, r *http.Request) (time.Time, bool) {
+	switch r.URL.Query().Get("scope") {
+	case "total":
+		return time.Time{}, true
+	case "", "current":
+		t, _, err := s.current(r)
+		if err != nil {
+			s.fail(w, r, err)
+		}
+		return t, err == nil
+	}
+	s.badRequest(w, "scope must be current or total")
+	return time.Time{}, false
+}
+
+func (s *Server) campaign(w http.ResponseWriter, r *http.Request) {
+	t, last, err := s.current(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := map[string]any{"since": nil, "lastSiege": last}
+	if !t.IsZero() {
+		out["since"] = t
+	}
+	s.write(w, http.StatusOK, out)
+}
+
 func (s *Server) planets(w http.ResponseWriter, r *http.Request) {
-	p, err := s.Store.Planets(r.Context())
+	since, ok := s.since(w, r)
+	if !ok {
+		return
+	}
+	p, err := s.Store.Planets(r.Context(), since)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -168,7 +220,11 @@ func (s *Server) daily(w http.ResponseWriter, r *http.Request) {
 		s.badRequest(w, "days must be a non-negative integer")
 		return
 	}
-	d, err := s.Store.Daily(r.Context(), days)
+	since, ok := s.since(w, r)
+	if !ok {
+		return
+	}
+	d, err := s.Store.Daily(r.Context(), days, since)
 	if err != nil {
 		s.fail(w, r, err)
 		return

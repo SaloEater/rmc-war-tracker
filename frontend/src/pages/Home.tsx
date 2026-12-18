@@ -1,15 +1,18 @@
 import { Link } from "react-router-dom";
 import { motion } from "motion/react";
-import { api, type DailyStats, type PlanetStats } from "../api";
+import { api, type Campaign, type DailyStats, type PlanetStats, type Scope } from "../api";
+import { PlanetLink } from "../components/PlanetLink";
 import { useApi } from "../useApi";
 import { ago, duration, shortDay } from "../format";
 import { SplitBar } from "../components/SplitBar";
 import { Pending } from "../components/Notice";
 import { RoundRow, RoundTable } from "../components/RoundRow";
 
-export function Home() {
-  const planets = useApi((s) => api.planets(s), []);
-  const daily = useApi((s) => api.daily(14, s), []);
+/** The front page. "current" counts rounds since the last siege ended; "total" counts all. */
+export function Home({ scope }: { scope: Scope }) {
+  const planets = useApi((s) => api.planets(scope, s), [scope]);
+  const daily = useApi((s) => api.daily(14, scope, s), [scope]);
+  const campaign = useApi((s) => api.campaign(s), []);
   const latest = useApi((s) => api.rounds({ limit: 6 }, s), []);
 
   const pending = <Pending state={planets} what="page" />;
@@ -29,7 +32,7 @@ export function Home() {
             <span className="front-cap">rounds won</span>
           </div>
           <h1 id="front-title" className="front-title">
-            The front line
+            {scope === "current" ? "The front line" : "The whole war"}
           </h1>
           <div className="front-side front-side-xeno">
             <span className="front-name">Hive</span>
@@ -39,7 +42,8 @@ export function Home() {
         </div>
         <SplitBar marine={marine} xeno={xeno} size="lg" counts={false} />
         <p className="front-note">
-          {rounds} rounds on record across {planets.data.length} planets.
+          {rounds} rounds {scope === "current" ? periodText(campaign.data) : "on record"} across {planets.data.length} planets.{" "}
+          {scope === "current" ? <Link to="/all-time">See all time</Link> : <Link to="/">See the current war</Link>}
         </p>
       </section>
 
@@ -48,10 +52,16 @@ export function Home() {
       <section aria-labelledby="planets-title">
         <div className="section-head">
           <h2 id="planets-title">Planets</h2>
-          <p className="muted">Win record per planet. Campaign progress will replace these bars once the rules are in.</p>
+          <p className="muted">
+            {scope === "current"
+              ? "Win record per planet in the current period. Campaign progress will replace these bars once the rules are in."
+              : "Win record per planet over every recorded round."}
+          </p>
         </div>
         {planets.data.length === 0 ? (
-          <p className="empty">No rounds have been recorded yet.</p>
+          <p className="empty">
+            {scope === "current" ? "No rounds have been played since the last siege ended." : "No rounds have been recorded yet."}
+          </p>
         ) : (
           <motion.ul
             className="planet-grid"
@@ -87,6 +97,14 @@ export function Home() {
   );
 }
 
+/** Says what the current period counts from. */
+function periodText(c: Campaign | undefined): string {
+  if (!c) return "in the current period";
+  if (c.lastSiege) return `since the siege of ${c.lastSiege.planet} ended on ${shortDay(c.lastSiege.endedAt.slice(0, 10))}`;
+  if (c.since) return `since ${shortDay(c.since.slice(0, 10))}, with no siege yet`;
+  return "on record, with no siege yet";
+}
+
 function PlanetCard({ planet: p }: { planet: PlanetStats }) {
   const lead =
     p.marineWins + p.xenoWins === 0
@@ -99,9 +117,11 @@ function PlanetCard({ planet: p }: { planet: PlanetStats }) {
   const leadText = { none: "No decided rounds", contested: "Contested", marine: "Marines lead", xeno: "Hive leads" }[lead];
   return (
     <motion.li variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }}>
-      <Link to={`/rounds?planet=${encodeURIComponent(p.planet)}`} className={`planet planet-${lead}`}>
+      <div className={`planet planet-${lead}`}>
         <div className="planet-head">
-          <h3>{p.planet}</h3>
+          <h3>
+            <PlanetLink planet={p.planet} />
+          </h3>
           <span className={`planet-lead planet-lead-${lead}`}>
             {leadText}
           </span>
@@ -121,7 +141,10 @@ function PlanetCard({ planet: p }: { planet: PlanetStats }) {
             <dd>{p.lastPlayedAt ? ago(p.lastPlayedAt) : "—"}</dd>
           </div>
         </dl>
-      </Link>
+        <Link to={`/rounds?planet=${encodeURIComponent(p.planet)}`} className="more">
+          Rounds on this planet
+        </Link>
+      </div>
     </motion.li>
   );
 }

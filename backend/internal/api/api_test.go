@@ -185,6 +185,43 @@ func TestAPI(t *testing.T) {
 
 	var daily struct{ Days []store.DailyStats }
 	get(t, srv.URL+"/api/stats/daily", 200, &daily)
+
+	// "Current" counts from the end of the last siege; "total" counts everything.
+	var camp struct {
+		Since     *time.Time
+		LastSiege *store.Siege
+	}
+	get(t, srv.URL+"/api/campaign", 200, &camp)
+	if camp.Since != nil || camp.LastSiege != nil {
+		t.Errorf("campaign before any siege = %+v", camp)
+	}
+	end := time.Now().Add(-time.Hour)
+	if err := st.RecordSiege(ctx, store.Siege{Planet: "Solaris Ridge", StartedAt: end.Add(-48 * time.Hour), EndedAt: end, Winner: "xeno"}); err != nil {
+		t.Fatal(err)
+	}
+	// A siege that has not ended yet does not start a new period.
+	if err := st.RecordSiege(ctx, store.Siege{Planet: "Trijent Dam", StartedAt: end, EndedAt: end.Add(72 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	get(t, srv.URL+"/api/campaign", 200, &camp)
+	if camp.Since == nil || camp.LastSiege == nil || camp.LastSiege.Planet != "Solaris Ridge" {
+		t.Errorf("campaign after a siege = %+v", camp)
+	}
+	var scoped struct{ Planets []store.PlanetStats }
+	get(t, srv.URL+"/api/planets", 200, &scoped)
+	if len(scoped.Planets) != 0 {
+		t.Errorf("current planets after a siege = %+v", scoped.Planets)
+	}
+	get(t, srv.URL+"/api/planets?scope=total", 200, &scoped)
+	if len(scoped.Planets) == 0 {
+		t.Error("total planets should still count old rounds")
+	}
+	var scopedDaily struct{ Days []store.DailyStats }
+	get(t, srv.URL+"/api/stats/daily?scope=current", 200, &scopedDaily)
+	if len(scopedDaily.Days) != 0 {
+		t.Errorf("current daily after a siege = %+v", scopedDaily.Days)
+	}
+	get(t, srv.URL+"/api/planets?scope=week", 400, nil)
 	if len(daily.Days) != 1 || daily.Days[0].Day != "2026-12-16" || daily.Days[0].XenoWins != 1 {
 		t.Errorf("daily = %+v", daily)
 	}

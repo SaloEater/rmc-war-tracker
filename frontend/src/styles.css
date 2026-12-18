@@ -552,7 +552,6 @@ input {
   transition: border-color 0.15s, transform 0.15s, background-color 0.15s;
 }
 .planet:hover {
-  transform: translateY(-2px);
   background: var(--surface-2);
 }
 .planet-marine:hover {
@@ -560,6 +559,19 @@ input {
 }
 .planet-xeno:hover {
   border-color: var(--xeno-dim);
+}
+.map-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 0.2em;
+}
+.map-link:hover {
+  text-decoration-color: currentColor;
+}
+.map-link > span {
+  color: var(--muted);
+  font-size: 0.85em;
 }
 .planet-head {
   display: flex;

@@ -135,10 +135,11 @@ The public endpoints are `GET` and return JSON.
 | Endpoint | Returns |
 |---|---|
 | `/api/health` | Counts of stored replays, rounds, accounts, characters |
-| `/api/planets` | Win record, average length and last round per planet |
+| `/api/campaign` | When the current period began and the siege that ended before it |
+| `/api/planets?scope=current` | Win record, average length and last round per planet. `scope=current` (default) counts rounds since the last siege ended, `scope=total` counts all |
 | `/api/rounds?planet=&winner=&outcome=&server=&limit=&offset=` | Rounds, newest first, with the total for the filter |
 | `/api/rounds/{server}/{roundId}` | One round: result, roster by side, medals and jellies, memorial |
-| `/api/stats/daily?days=30` | Rounds and wins per side per UTC day |
+| `/api/stats/daily?days=30&scope=current` | Rounds and wins per side per UTC day |
 | `/api/characters?q=` | Character search by name prefix (at least 2 letters) |
 | `/api/characters/{id}` | One character: rounds, roles, win/loss, awards |
 

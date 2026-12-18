@@ -123,6 +123,7 @@ func run(ctx context.Context, log *slog.Logger, cmd string, args []string) error
 	oidcIssuer := fs.String("oidc-issuer", env("OIDC_ISSUER", auth.DefaultIssuer), "serve: SS14 account service (env OIDC_ISSUER)")
 	oidcID := fs.String("oidc-client-id", env("OIDC_CLIENT_ID", ""), "serve: client ID issued by the account service; enables login (env OIDC_CLIENT_ID)")
 	oidcSecret := env("OIDC_CLIENT_SECRET", "") // environment only: flags show up in process lists
+	campaignStart := fs.String("campaign-start", os.Getenv("CAMPAIGN_START"), "serve: date (YYYY-MM-DD, UTC) the current period counts from until a first siege has ended (env CAMPAIGN_START)")
 	devLogin := fs.Bool("dev-login", envBool("DEV_LOGIN"), "serve: allow login as any player WITHOUT a password, for local testing only (env DEV_LOGIN)")
 	fs.Parse(args)
 
@@ -269,7 +270,13 @@ func run(ctx context.Context, log *slog.Logger, cmd string, args []string) error
 				}
 			}()
 		}
-		apiSrv := &api.Server{Store: st, Log: log, AllowOrigin: *origin, StaticDir: *static, PublicURL: *publicURL, DevLogin: *devLogin}
+		var start time.Time
+		if *campaignStart != "" {
+			if start, err = time.Parse(time.DateOnly, *campaignStart); err != nil {
+				return fmt.Errorf("CAMPAIGN_START must be a date like 2026-12-01: %w", err)
+			}
+		}
+		apiSrv := &api.Server{CampaignStart: start, Store: st, Log: log, AllowOrigin: *origin, StaticDir: *static, PublicURL: *publicURL, DevLogin: *devLogin}
 		if *oidcID != "" {
 			if apiSrv.Auth, err = auth.New(auth.Config{Issuer: *oidcIssuer, ClientID: *oidcID, ClientSecret: oidcSecret, PublicURL: *publicURL}); err != nil {
 				return fmt.Errorf("login needs -oidc-client-id, OIDC_CLIENT_SECRET and -public-url: %w", err)
