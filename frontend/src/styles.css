@@ -90,7 +90,8 @@ body {
 h1,
 h2,
 h3,
-h4 {
+h4,
+h5 {
   font-family: var(--font-head);
   text-transform: var(--head-case);
   letter-spacing: var(--head-track);
