@@ -405,6 +405,14 @@ func TestXenoRoundsMergeByTag(t *testing.T) {
 		t.Errorf("queen search = %+v", hits.Characters)
 	}
 
+	// The bare letters find it too, in any case, with or without dashes.
+	for _, q := range []string{"arg", "ARG", "ar-g", "AR-%23%23%23-G"} {
+		get(t, srv.URL+"/api/characters?q="+q, 200, &hits)
+		if len(hits.Characters) != 1 || hits.Characters[0].Name != "AR-###-G" {
+			t.Errorf("search %q = %+v", q, hits.Characters)
+		}
+	}
+
 	// Rosters keep the name of that round and link to the merged character.
 	var detail store.RoundDetail
 	get(t, srv.URL+"/api/rounds/alamo/4243", 200, &detail)

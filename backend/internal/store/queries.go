@@ -328,12 +328,24 @@ func (s *Store) SearchCharacters(ctx context.Context, q string, limit int) ([]Ch
 	if limit <= 0 || limit > 50 {
 		limit = 20
 	}
+	// A xeno is also found by its bare letters: "sev" or "se-v" finds
+	// SE-###-V. Only letters and digits of the query are compared with the
+	// key, and "-" never matches (it is not NULL-safe to leave it empty).
+	key := strings.Map(func(r rune) rune {
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			return r
+		}
+		return -1
+	}, strings.ToUpper(q))
+	if key == "" {
+		key = "-"
+	}
 	q = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(q))
 	rows, err := s.pool.Query(ctx, `
 		SELECT c.id, c.ic_name, count(DISTINCT p.raw_id)::int
 		FROM characters c JOIN accounts a ON a.guid = c.account_guid JOIN participations p ON p.character_id = c.id
-		WHERE lower(c.ic_name) LIKE $1 || '%' AND NOT a.hidden AND NOT p.minor
-		GROUP BY c.id ORDER BY 3 DESC, c.ic_name LIMIT $2`, q, limit)
+		WHERE (lower(c.ic_name) LIKE $1 || '%' OR c.xeno_key LIKE $3 || '%') AND NOT a.hidden AND NOT p.minor
+		GROUP BY c.id ORDER BY (c.xeno_key = $3) DESC NULLS LAST, 3 DESC, c.ic_name LIMIT $2`, q, limit, key)
 	if err != nil {
 		return nil, err
 	}
