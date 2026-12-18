@@ -13,6 +13,8 @@ export function Character() {
   const { id = "" } = useParams();
   const state = useApi((s) => api.character(id, s), [id]);
   const c = state.data;
+  // The role whose rounds are shown; remembered per character so it resets on another page.
+  const [filter, setFilter] = useState<{ id: string; job: string } | null>(null);
   if (!c) return <Pending state={state} what="character" />;
 
   const won = c.rounds.filter((r) => r.won === true).length;
@@ -28,6 +30,9 @@ export function Character() {
   }
   const topJobs = [...jobs.entries()].sort((a, b) => b[1] - a[1]);
   const side = c.rounds[0]?.side ?? "unknown";
+  const role = filter && filter.id === id && jobs.has(filter.job) ? filter.job : null;
+  // A round counts if any of the character's bodies in it had the role.
+  const rounds = role ? c.rounds.filter((r) => r.job === role || r.also?.some((e) => e.job === role)) : c.rounds;
 
   return (
     <>
@@ -68,8 +73,15 @@ export function Character() {
             <h2>{c.xeno ? "Castes played" : "Roles played"}</h2>
             <ul className="roles">
               {topJobs.map(([job, n]) => (
-                <li key={job} className="chip">
-                  {jobName(job, names.get(job))} <b>{n}</b>
+                <li key={job}>
+                  <button
+                    type="button"
+                    className="job-chip"
+                    aria-pressed={role === job}
+                    onClick={() => setFilter(role === job ? null : { id, job })}
+                  >
+                    {jobName(job, names.get(job))} <b>{n}</b>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -103,9 +115,17 @@ export function Character() {
       <section>
         <div className="section-head">
           <h2>Rounds</h2>
+          {role && (
+            <p className="small">
+              Showing {rounds.length} of {c.rounds.length}: rounds played as {jobName(role, names.get(role))}.{" "}
+              <button type="button" className="link-btn" onClick={() => setFilter(null)}>
+                Show all
+              </button>
+            </p>
+          )}
         </div>
         <RoundTable extraHead={c.xeno ? <th>Played as</th> : <th>Role</th>}>
-          {c.rounds.map((r) => (
+          {rounds.map((r) => (
             <RoundRow key={`${r.server}-${r.roundId}`} round={r} extra={<PlayedAs round={r} xeno={c.xeno} />} />
           ))}
         </RoundTable>
