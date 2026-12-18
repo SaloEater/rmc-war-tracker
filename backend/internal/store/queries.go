@@ -99,7 +99,10 @@ type RosterEntry struct {
 	Authority  int    `json:"authority"`            // marine chain of command; higher outranks lower
 	// UnlockSeconds is the playtime the job requires before it can be taken.
 	UnlockSeconds int `json:"unlockSeconds"`
-	Tier          int `json:"tier"` // xeno tier 0-3, 4 for queen and king, -1 unknown
+	// RankLevel orders xenos by the rank word in their name ("Ancient",
+	// "Young"), which the game awards for playtime in the caste. 0 = none.
+	RankLevel int `json:"rankLevel"`
+	Tier      int `json:"tier"` // xeno tier 0-3, 4 for queen and king, -1 unknown
 }
 
 // AwardEntry is a medal or royal jelly.
@@ -143,9 +146,10 @@ func (s *Store) GetRound(ctx context.Context, server string, roundID int) (*Roun
 
 	rows, err := s.pool.Query(ctx, `
 		SELECT c.id, COALESCE(NULLIF(p.ic_name, ''), c.ic_name), p.final_job, COALESCE(j.name, ''), p.jobs, p.side, p.minor, a.hidden,
-			COALESCE(j.department, ''), COALESCE(j.authority, 0), COALESCE(j.tier, -1), COALESCE(j.unlock_seconds, 0)
+			COALESCE(j.department, ''), COALESCE(j.authority, 0), COALESCE(j.tier, -1), COALESCE(j.unlock_seconds, 0), COALESCE(x.level, 0)
 		FROM participations p JOIN characters c ON c.id = p.character_id JOIN accounts a ON a.guid = c.account_guid
 			LEFT JOIN job_lookup j ON j.job_id = p.final_job
+			LEFT JOIN xeno_ranks x ON p.side = 'xeno' AND x.word = split_part(p.ic_name, ' ', 1)
 		WHERE p.raw_id = $1 ORDER BY p.side, p.minor, p.final_job, 2`, rawID)
 	if err != nil {
 		return nil, err
@@ -154,7 +158,7 @@ func (s *Store) GetRound(ctx context.Context, server string, roundID int) (*Roun
 	d.Roster = []RosterEntry{}
 	for rows.Next() {
 		var e RosterEntry
-		if err := rows.Scan(&e.CharacterID, &e.Name, &e.Job, &e.JobName, &e.JobHistory, &e.Side, &e.Minor, &e.Hidden, &e.Department, &e.Authority, &e.Tier, &e.UnlockSeconds); err != nil {
+		if err := rows.Scan(&e.CharacterID, &e.Name, &e.Job, &e.JobName, &e.JobHistory, &e.Side, &e.Minor, &e.Hidden, &e.Department, &e.Authority, &e.Tier, &e.UnlockSeconds, &e.RankLevel); err != nil {
 			return nil, err
 		}
 		if e.Hidden {

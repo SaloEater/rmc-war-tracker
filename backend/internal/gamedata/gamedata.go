@@ -60,11 +60,20 @@ type OutcomeText struct {
 	Text    string // the sentence with markup removed
 }
 
+// XenoRank is a word the game puts in front of a xeno's name to show how
+// long the player has played that caste, e.g. "Ancient".
+type XenoRank struct {
+	Key   string // localisation key, e.g. rmc-xeno-ancient or rmc-xeno-elder-parasite
+	Word  string // "Ancient", "Veteran", ...
+	Level int    // 0 lowest; higher means more playtime
+}
+
 // Data is everything read from one revision of the game repository.
 type Data struct {
 	Commit   string
 	Jobs     []Job
 	Outcomes []OutcomeText
+	Ranks    []XenoRank
 	Warnings []string // files that could not be read; the rest is still usable
 }
 
@@ -132,6 +141,7 @@ func Load(dir string) (*Data, error) {
 		return nil, err
 	}
 	d.Outcomes = outcomes(names)
+	d.Ranks = xenoRanks(names)
 	if len(d.Jobs) == 0 {
 		return nil, errors.New("gamedata: no job prototypes found; is this an RMC-14 checkout?")
 	}
@@ -420,6 +430,36 @@ func outcomes(names map[string]string) []OutcomeText {
 			continue // too short to identify a result safely
 		}
 		out = append(out, OutcomeText{Key: key, Outcome: outcomeNames[m[1]], Text: text})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out
+}
+
+// rankLevels orders the rank steps. The steps are fixed in the game's code
+// (XenoRankNamesComponent); the words shown for each step, which differ for
+// parasites, larvae and kings, come from the locale keys named after them.
+var rankLevels = map[string]int{"young": 1, "mature": 2, "elder": 3, "ancient": 4, "prime": 5, "apex": 6}
+
+var rankKey = regexp.MustCompile(`^rmc-xeno-(young|mature|elder|ancient|prime|apex)(?:-[a-z]+)?$`)
+
+// immatureKey marks a queen that has not finished maturing; it ranks lowest.
+const immatureKey = "rmc-xeno-immature-prefix"
+
+func xenoRanks(names map[string]string) []XenoRank {
+	var out []XenoRank
+	for key, text := range names {
+		level := 0
+		if m := rankKey.FindStringSubmatch(key); m != nil {
+			level = rankLevels[m[1]]
+		} else if key != immatureKey {
+			continue
+		}
+		// The text is "Ancient {$baseName}"; the word is what precedes the name.
+		word, _, ok := strings.Cut(text, "{")
+		if word = strings.TrimSpace(word); !ok || word == "" || strings.Contains(word, " ") {
+			continue
+		}
+		out = append(out, XenoRank{Key: key, Word: word, Level: level})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out

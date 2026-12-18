@@ -183,7 +183,8 @@ function buildSections(entries: RosterEntry[], layout: "marine" | "xeno" | "mixe
   }
   const out = [...sections.values()].map((sec) => {
     const jobs = [...sec.jobMap.values()].sort((a, b) => b.rank - a.rank || b.unlock - a.unlock || b.list.length - a.list.length || a.label.localeCompare(b.label));
-    for (const j of jobs) j.list.sort((a, b) => a.name.localeCompare(b.name));
+    // Within a job: most experienced first (xeno rank words), then by name.
+    for (const j of jobs) j.list.sort((a, b) => b.rankLevel - a.rankLevel || a.name.localeCompare(b.name));
     // Departments without a fixed place sort by their most senior member.
     const order = sec.order === 0 && layout === "marine" ? Math.max(...jobs.map((j) => j.rank)) : sec.order;
     return { title: sec.title, order, jobs, count: sec.count };

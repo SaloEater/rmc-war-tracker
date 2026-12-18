@@ -52,6 +52,16 @@ func (s *Store) SaveGameData(ctx context.Context, d *gamedata.Data) (GameDataCha
 		}
 		ch.NewOutcomes += int(tag.RowsAffected())
 	}
+	// Rank words only affect how a roster is ordered when read, so a change
+	// here needs no reprocessing and is not counted.
+	for _, r := range d.Ranks {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO xeno_ranks (word, level, loc_key) VALUES ($1, $2, $3)
+			ON CONFLICT (word) DO UPDATE SET level = GREATEST(xeno_ranks.level, EXCLUDED.level), loc_key = EXCLUDED.loc_key`,
+			r.Word, r.Level, r.Key); err != nil {
+			return ch, err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return ch, err
 	}

@@ -33,6 +33,15 @@ func TestLoad(t *testing.T) {
 	if !reflect.DeepEqual(d.Outcomes, wantOutcomes) {
 		t.Errorf("outcomes = %+v", d.Outcomes)
 	}
+	wantRanks := []XenoRank{
+		{"rmc-xeno-ancient", "Ancient", 4},
+		{"rmc-xeno-elder-parasite", "Veteran", 3},
+		{"rmc-xeno-immature-prefix", "Immature", 0},
+		{"rmc-xeno-young", "Young", 1},
+	}
+	if !reflect.DeepEqual(d.Ranks, wantRanks) {
+		t.Errorf("ranks = %+v", d.Ranks)
+	}
 	// One unreadable file is reported but does not stop the load.
 	if len(d.Warnings) != 1 {
 		t.Errorf("warnings = %v", d.Warnings)

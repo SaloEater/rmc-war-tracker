@@ -29,6 +29,8 @@ export interface RosterEntry {
   authority: number;
   /** Playtime the job requires before it can be taken, in seconds. */
   unlockSeconds: number;
+  /** Orders xenos by the rank word in their name (Apex highest); 0 when there is none. */
+  rankLevel: number;
   /** Xeno tier 0-3, 4 for queen and king, -1 when unknown. */
   tier: number;
   side: Side;
